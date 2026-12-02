@@ -1,0 +1,17 @@
+// Placeholder. Generated/overwritten by `npx cap add android` at packaging time.
+// Intended module: com.playwait.aleppo_search (package id MUST be confirmed
+// with the owner before the first Play upload — it cannot be changed later).
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'com.playwait.aleppo_search'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.playwait.aleppo_search'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+}
