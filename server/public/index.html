@@ -209,6 +209,14 @@
         padding: 4px 2px; text-align: start;
       }
       .auth-tabs { margin-bottom: 2px; }
+      /* The auth form's fields must always render: the email and password
+         fields unconditionally, and the city/area fields whenever the form
+         carries .reg (register mode, set by setAuthMode). Visibility is
+         driven by this class alone — never by the hidden attribute — so no
+         other rule can collapse the fields. */
+      #authForm .ad-field { display: flex !important; visibility: visible; }
+      #authForm .ad-input { display: block; width: 100%; min-height: 48px; }
+      #authForm:not(.reg) .reg-only { display: none !important; }
       .auth-err { margin: 0; font-size: 0.95rem; font-weight: 700; color: #b91c1c; }
       @media (prefers-color-scheme: dark) { .auth-err { color: #f87171; } }
       .auth-note { margin: 0; color: var(--ink-soft); font-size: 0.98rem; line-height: 1.7; }
@@ -687,11 +695,11 @@
               <label for="authPass">كلمة المرور</label>
               <input class="ad-input ltr" id="authPass" type="password" autocomplete="current-password" placeholder="8 أحرف على الأقل" />
             </div>
-            <div class="ad-field" id="authCityField" hidden>
+            <div class="ad-field reg-only" id="authCityField">
               <label for="authCity">المدينة</label>
               <select class="ad-input" id="authCity"></select>
             </div>
-            <div class="ad-field" id="authAreaField" hidden>
+            <div class="ad-field reg-only" id="authAreaField">
               <label for="authArea">المنطقة</label>
               <select class="ad-input" id="authArea"></select>
             </div>
@@ -1484,8 +1492,7 @@
         var reg = mode === 'register';
         tabLogin.setAttribute('aria-pressed', reg ? 'false' : 'true');
         tabRegister.setAttribute('aria-pressed', reg ? 'true' : 'false');
-        authCityField.hidden = !reg;
-        authAreaField.hidden = !reg;
+        authForm.classList.toggle('reg', reg);
         authTitle.textContent = reg ? 'حساب جديد' : 'تسجيل الدخول';
         authSubmit.textContent = reg ? 'إنشاء الحساب' : 'دخول';
         authPass.setAttribute('autocomplete', reg ? 'new-password' : 'current-password');
