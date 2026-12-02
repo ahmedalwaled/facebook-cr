@@ -1,0 +1,323 @@
+// Aleppo Search API — Stage 2 skeleton.
+// STAGE 2 ONLY: the Stage 1 static web app does NOT call any endpoint here.
+// Auth (register/login) and the profile/ads endpoints are prepared for the
+// later Coolify deployment. No credentials are hard-coded; everything secret
+// comes from environment variables (see .env.example).
+'use strict';
+
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { Pool } = require('pg');
+
+const app = express();
+app.use(cors({ origin: process.env.CORS_ORIGIN || false }));
+app.use(express.json({ limit: '1mb' }));
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+});
+
+// An idle client that errors must never crash the process: log and continue.
+// Without this listener, idle-client errors become unhandled rejections.
+pool.on('error', (err) => {
+  console.error('idle database client error:', err && err.message ? err.message : err);
+});
+
+const JWT_SECRET = process.env.JWT_SECRET || '';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '30d';
+
+function signToken(user) {
+  if (!JWT_SECRET) throw new Error('JWT_SECRET is not set');
+  return jwt.sign(
+    { sub: user.id, email: user.email, is_admin: user.is_admin },
+    JWT_SECRET,
+    { expiresIn: JWT_EXPIRES_IN },
+  );
+}
+
+// Database-unavailable detection: connection failures and Postgres
+// "cannot connect / terminating connection" classes. Anything matching
+// here gets a generic 503 so callers can retry; nothing internal leaks.
+const DB_UNAVAILABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'EPIPE',
+  '57P01',
+  '57P02',
+  '57P03',
+  '08000',
+  '08001',
+  '08003',
+  '08004',
+  '08006',
+]);
+
+function isDbUnavailable(err) {
+  if (!err) return false;
+  if (DB_UNAVAILABLE_CODES.has(err.code)) return true;
+  return (
+    typeof err.message === 'string' &&
+    /connection (refused|terminated|timed out)|connect ECONNREFUSED|timeout expired|terminating connection/i.test(
+      err.message,
+    )
+  );
+}
+
+// Every handler funnels unexpected errors through here: 503 when the
+// database is unreachable, generic 500 otherwise. No internals are leaked.
+function sendDbOrServerError(res, err) {
+  if (isDbUnavailable(err)) {
+    return res.status(503).json({ error: 'service_unavailable' });
+  }
+  return res.status(500).json({ error: 'server_error' });
+}
+
+// Auth middleware (Stage 2). Rejects requests without a valid Bearer token.
+function requireAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!token || !JWT_SECRET) return res.status(401).json({ error: 'unauthorized' });
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+    return next();
+  } catch (_err) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || !req.user.is_admin) {
+    return res.status(403).json({ error: 'admin_only' });
+  }
+  return next();
+}
+
+app.get('/health', (_req, res) => res.json({ ok: true, stage: 2, wired: false }));
+
+// ---------------------------------------------------------------------------
+// Auth — STAGE 2 (not wired into the Stage 1 web app)
+// ---------------------------------------------------------------------------
+app.post('/api/auth/register', async (req, res) => {
+  const { email, password, city, area } = req.body || {};
+  if (!email || !password || String(password).length < 8) {
+    return res.status(400).json({ error: 'email_and_password_required' });
+  }
+  try {
+    const passwordHash = await bcrypt.hash(String(password), 12);
+    const { rows } = await pool.query(
+      'INSERT INTO users (email, password_hash, city, area) VALUES ($1, $2, $3, $4) RETURNING id, email, city, area, is_admin',
+      [String(email).toLowerCase(), passwordHash, city || null, area || null],
+    );
+    return res.status(201).json({ user: rows[0], token: signToken(rows[0]) });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'email_taken' });
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!email || !password) return res.status(400).json({ error: 'invalid_credentials' });
+  try {
+    const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [
+      String(email).toLowerCase(),
+    ]);
+    const user = rows[0];
+    if (!user) return res.status(401).json({ error: 'invalid_credentials' });
+    const ok = await bcrypt.compare(String(password), user.password_hash);
+    if (!ok) return res.status(401).json({ error: 'invalid_credentials' });
+    const { password_hash: _hash, ...safe } = user;
+    return res.json({ user: safe, token: signToken(user) });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Profile: the user's chosen city/area (Stage 2)
+// ---------------------------------------------------------------------------
+app.get('/api/profile', requireAuth, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, email, city, area, is_admin, created_at FROM users WHERE id = $1',
+      [req.user.sub],
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'not_found' });
+    return res.json({ user: rows[0] });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.put('/api/profile', requireAuth, async (req, res) => {
+  const { city, area } = req.body || {};
+  try {
+    const { rows } = await pool.query(
+      'UPDATE users SET city = $1, area = $2 WHERE id = $3 RETURNING id, email, city, area, is_admin, created_at',
+      [city || null, area || null, req.user.sub],
+    );
+    return res.json({ user: rows[0] });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Cities / areas (reference data, seeded from seed.sql)
+// ---------------------------------------------------------------------------
+app.get('/api/cities', async (_req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT id, name FROM cities ORDER BY name');
+    return res.json({ cities: rows });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.get('/api/cities/:cityId/areas', async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, city_id, name FROM areas WHERE city_id = $1 ORDER BY name',
+      [req.params.cityId],
+    );
+    return res.json({ areas: rows });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Ads CRUD. Public read; writes are admin-only (Stage 2).
+// GET supports ?city= &area= : ads whose city matches (or that have no city
+// set) are returned, ads matching the caller's area sort first and carry
+// matches_user_area=true so the app can highlight them with a light frame
+// in Stage 2.
+// ---------------------------------------------------------------------------
+app.get('/api/ads', async (req, res) => {
+  const { city, area, active } = req.query;
+  try {
+    const params = [];
+    const conditions = [];
+    if (active !== 'all') {
+      params.push(true);
+      conditions.push(`active = $${params.length}`);
+    }
+    let cityParam = null;
+    if (city) {
+      params.push(String(city));
+      cityParam = params.length;
+      conditions.push(`(city IS NULL OR city = $${cityParam})`);
+    }
+    params.push(area || null);
+    const areaParam = params.length;
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const orderParts = [
+      `($${areaParam}::text IS NOT NULL AND area = $${areaParam}::text) DESC`,
+    ];
+    if (cityParam) orderParts.push(`(city = $${cityParam}) DESC`);
+    orderParts.push('created_at DESC');
+    const { rows } = await pool.query(
+      `SELECT id, title, text, image_url, link, placement, teaser_text,
+              duration_seconds, city, area, active, created_at,
+              ($${areaParam}::text IS NOT NULL AND area = $${areaParam}::text) AS matches_user_area
+       FROM ads ${where}
+       ORDER BY ${orderParts.join(', ')}`,
+      params,
+    );
+    return res.json({ ads: rows });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.post('/api/ads', requireAuth, requireAdmin, async (req, res) => {
+  const a = req.body || {};
+  if (!a.title || !['banner', 'card', 'both'].includes(a.placement)) {
+    return res.status(400).json({ error: 'title_and_valid_placement_required' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO ads (title, text, image_url, link, placement, teaser_text,
+                        duration_seconds, city, area, active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [
+        a.title,
+        a.text || null,
+        a.image_url || null,
+        a.link || null,
+        a.placement,
+        a.teaser_text || null,
+        Number(a.duration_seconds) > 0 ? Number(a.duration_seconds) : 10,
+        a.city || null,
+        a.area || null,
+        a.active !== false,
+      ],
+    );
+    return res.status(201).json({ ad: rows[0] });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.put('/api/ads/:id', requireAuth, requireAdmin, async (req, res) => {
+  const a = req.body || {};
+  try {
+    const { rows } = await pool.query(
+      `UPDATE ads SET title = COALESCE($1, title), text = $2, image_url = $3,
+              link = $4, placement = COALESCE($5, placement),
+              teaser_text = $6, duration_seconds = COALESCE($7, duration_seconds),
+              city = $8, area = $9, active = COALESCE($10, active)
+       WHERE id = $11 RETURNING *`,
+      [
+        a.title || null,
+        a.text || null,
+        a.image_url || null,
+        a.link || null,
+        a.placement || null,
+        a.teaser_text || null,
+        a.duration_seconds ? Number(a.duration_seconds) : null,
+        a.city || null,
+        a.area || null,
+        typeof a.active === 'boolean' ? a.active : null,
+        req.params.id,
+      ],
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'not_found' });
+    return res.json({ ad: rows[0] });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.delete('/api/ads/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { rowCount } = await pool.query('DELETE FROM ads WHERE id = $1', [req.params.id]);
+    if (!rowCount) return res.status(404).json({ error: 'not_found' });
+    return res.status(204).send();
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+// Global error handler: anything that escapes a handler still returns a
+// generic JSON error and never crashes the process or leaks internals.
+app.use((err, _req, res, next) => {
+  if (res.headersSent) return next(err);
+  return sendDbOrServerError(res, err);
+});
+
+// Admin note: the web control panel for ads management lives in the app in
+// Stage 1 (device-local). In Stage 2 it should call the endpoints above and
+// the device-local panel must be removed from the public app (see
+// STAGE_PLAN.md). No admin UI is included in this skeleton.
+
+const port = Number(process.env.PORT || 3000);
+app.listen(port, () => {
+  // eslint-disable-next-line no-console
+  console.log(`aleppo-search-api listening on :${port} (Stage 2 skeleton)`);
+});
