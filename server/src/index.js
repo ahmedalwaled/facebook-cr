@@ -13,7 +13,26 @@ const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 
 const app = express();
-app.use(cors({ origin: process.env.CORS_ORIGIN || false }));
+// CORS: the web app runs from the hosted Space, a Capacitor shell, or a
+// local file, so origins vary. CORS_ORIGIN may be '*' (allow all origins;
+// safe here: auth uses Bearer tokens, never cookies) or a comma-separated
+// allowlist. Capacitor/localhost origins are always allowed.
+const CORS_ORIGIN = (process.env.CORS_ORIGIN || '').trim();
+const CORS_ALLOWLIST = new Set(
+  CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean),
+);
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true);
+      if (CORS_ORIGIN === '*') return cb(null, true);
+      if (CORS_ALLOWLIST.has(origin)) return cb(null, true);
+      if (/^(capacitor|ionic):\/\//.test(origin)) return cb(null, true);
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+  }),
+);
 app.use(express.json({ limit: '1mb' }));
 
 const pool = new Pool({
@@ -97,7 +116,7 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
-app.get('/health', (_req, res) => res.json({ ok: true, stage: 2, wired: false }));
+app.get('/health', (_req, res) => res.json({ ok: true, stage: 2, wired: true }));
 
 // ---------------------------------------------------------------------------
 // Auth — STAGE 2 (not wired into the Stage 1 web app)
