@@ -7,6 +7,8 @@
 
 require('dotenv').config();
 const express = require('express');
+const path = require('path');
+const fs = require('fs');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -48,10 +50,16 @@ pool.on('error', (err) => {
 const JWT_SECRET = process.env.JWT_SECRET || '';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '30d';
 
+function userRole(user) {
+  if (!user) return 'user';
+  if (user.role) return user.role;
+  return user.is_admin ? 'admin' : 'user';
+}
+
 function signToken(user) {
   if (!JWT_SECRET) throw new Error('JWT_SECRET is not set');
   return jwt.sign(
-    { sub: user.id, email: user.email, is_admin: user.is_admin },
+    { sub: user.id, email: user.email, is_admin: user.is_admin, role: userRole(user) },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES_IN },
   );
@@ -110,8 +118,16 @@ function requireAuth(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-  if (!req.user || !req.user.is_admin) {
+  if (!req.user || userRole(req.user) !== 'admin') {
     return res.status(403).json({ error: 'admin_only' });
+  }
+  return next();
+}
+
+// Managers (ads) and admins. Managers cannot manage users or roles.
+function requireManager(req, res, next) {
+  if (!req.user || !['manager', 'admin'].includes(userRole(req.user))) {
+    return res.status(403).json({ error: 'manager_only' });
   }
   return next();
 }
@@ -129,7 +145,7 @@ app.post('/api/auth/register', async (req, res) => {
   try {
     const passwordHash = await bcrypt.hash(String(password), 12);
     const { rows } = await pool.query(
-      'INSERT INTO users (email, password_hash, city, area) VALUES ($1, $2, $3, $4) RETURNING id, email, city, area, is_admin',
+      'INSERT INTO users (email, password_hash, city, area) VALUES ($1, $2, $3, $4) RETURNING id, email, city, area, role, is_admin',
       [String(email).toLowerCase(), passwordHash, city || null, area || null],
     );
     return res.status(201).json({ user: rows[0], token: signToken(rows[0]) });
@@ -163,7 +179,7 @@ app.post('/api/auth/login', async (req, res) => {
 app.get('/api/profile', requireAuth, async (req, res) => {
   try {
     const { rows } = await pool.query(
-      'SELECT id, email, city, area, is_admin, created_at FROM users WHERE id = $1',
+      'SELECT id, email, city, area, role, is_admin, created_at FROM users WHERE id = $1',
       [req.user.sub],
     );
     if (!rows[0]) return res.status(404).json({ error: 'not_found' });
@@ -177,7 +193,7 @@ app.put('/api/profile', requireAuth, async (req, res) => {
   const { city, area } = req.body || {};
   try {
     const { rows } = await pool.query(
-      'UPDATE users SET city = $1, area = $2 WHERE id = $3 RETURNING id, email, city, area, is_admin, created_at',
+      'UPDATE users SET city = $1, area = $2 WHERE id = $3 RETURNING id, email, city, area, role, is_admin, created_at',
       [city || null, area || null, req.user.sub],
     );
     return res.json({ user: rows[0] });
@@ -254,7 +270,7 @@ app.get('/api/ads', async (req, res) => {
   }
 });
 
-app.post('/api/ads', requireAuth, requireAdmin, async (req, res) => {
+app.post('/api/ads', requireAuth, requireManager, async (req, res) => {
   const a = req.body || {};
   if (!a.title || !['banner', 'card', 'both'].includes(a.placement)) {
     return res.status(400).json({ error: 'title_and_valid_placement_required' });
@@ -283,7 +299,7 @@ app.post('/api/ads', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-app.put('/api/ads/:id', requireAuth, requireAdmin, async (req, res) => {
+app.put('/api/ads/:id', requireAuth, requireManager, async (req, res) => {
   const a = req.body || {};
   try {
     const { rows } = await pool.query(
@@ -313,7 +329,7 @@ app.put('/api/ads/:id', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-app.delete('/api/ads/:id', requireAuth, requireAdmin, async (req, res) => {
+app.delete('/api/ads/:id', requireAuth, requireManager, async (req, res) => {
   try {
     const { rowCount } = await pool.query('DELETE FROM ads WHERE id = $1', [req.params.id]);
     if (!rowCount) return res.status(404).json({ error: 'not_found' });
@@ -321,6 +337,60 @@ app.delete('/api/ads/:id', requireAuth, requireAdmin, async (req, res) => {
   } catch (err) {
     return sendDbOrServerError(res, err);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Admin: user list and role assignment (admin only). Roles: user, manager,
+// admin. A manager may manage ads; only an admin may manage users/roles.
+// An admin cannot change their own role here.
+// ---------------------------------------------------------------------------
+app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, email, city, area, role, is_admin, created_at FROM users ORDER BY created_at ASC',
+    );
+    return res.json({ users: rows });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.put('/api/admin/users/:id/role', requireAuth, requireAdmin, async (req, res) => {
+  const { role } = req.body || {};
+  if (!['user', 'manager', 'admin'].includes(role)) {
+    return res.status(400).json({ error: 'invalid_role' });
+  }
+  if (String(req.params.id) === String(req.user.sub)) {
+    return res.status(400).json({ error: 'cannot_change_own_role' });
+  }
+  try {
+    const { rows } = await pool.query(
+      'UPDATE users SET role = $1, is_admin = ($1 = $2) WHERE id = $3 RETURNING id, email, city, area, role, is_admin, created_at',
+      [role, 'admin', req.params.id],
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'not_found' });
+    return res.json({ user: rows[0] });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Served web interfaces (same origin as the API, under the /facebook-search
+// path prefix stripped by the proxy): the public app at / and the isolated
+// admin dashboard at /admin. API routes above take precedence.
+// ---------------------------------------------------------------------------
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+app.use(express.static(PUBLIC_DIR, { index: false }));
+app.get('/', (_req, res, next) => {
+  const file = path.join(PUBLIC_DIR, 'index.html');
+  if (fs.existsSync(file)) return res.sendFile(file);
+  return next();
+});
+app.get('/admin', (_req, res, next) => {
+  const file = path.join(PUBLIC_DIR, 'admin.html');
+  if (fs.existsSync(file)) return res.sendFile(file);
+  return next();
 });
 
 // Global error handler: anything that escapes a handler still returns a

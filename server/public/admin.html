@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة تحكم — محرك بحث فيس بوك</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--teal:#0F766E;--amber:#F59E0B;--bg:#F8FAFC;--card:#fff;--text:#0F172A;--muted:#64748B;--border:#E2E8F0;--green:#16A34A;--red:#DC2626}
+*{box-sizing:border-box}
+body{font-family:'Tajawal',system-ui,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:0}
+header{background:var(--teal);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:19px;margin:0}
+header .who{font-size:14px;display:flex;gap:10px;align-items:center}
+main{max-width:960px;margin:0 auto;padding:18px 14px 40px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin:0 0 14px}
+h2{font-size:17px;margin:0 0 12px}
+label{display:block;font-size:14px;margin:10px 0 4px;color:var(--text)}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:70px}
+button{background:var(--teal);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}
+button.secondary{background:#fff;color:var(--teal);border:1px solid var(--teal)}
+button.danger{background:var(--red)}
+button:disabled{opacity:.55;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1;min-width:140px}
+.tabs{display:flex;gap:8px;margin:0 0 14px}
+.tabs button{background:#E2E8F0;color:var(--text)}
+.tabs button.on{background:var(--teal);color:#fff}
+.err{background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:8px;padding:10px;margin:10px 0;display:none}
+.okmsg{background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;border-radius:8px;padding:10px;margin:10px 0;display:none}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border-bottom:1px solid var(--border);padding:8px 6px;text-align:right;vertical-align:top}
+th{color:var(--muted);font-weight:700}
+.badge{display:inline-block;background:#FEF3C7;color:#92400E;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+.badge.green{background:#DCFCE7;color:#166534}
+.badge.grey{background:#F1F5F9;color:#475569}
+.muted{color:var(--muted);font-size:13px}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+.actions button{padding:7px 11px;font-size:14px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>لوحة تحكم — محرك بحث فيس بوك</h1>
+  <div class="who"><span id="whoEmail"></span><button class="secondary hidden" id="logoutBtn" type="button">تسجيل الخروج</button></div>
+</header>
+<main>
+  <div class="err" id="errBox"></div>
+  <div class="okmsg" id="okBox"></div>
+
+  <section class="card" id="loginCard">
+    <h2>تسجيل الدخول</h2>
+    <p class="muted">هذه اللوحة للمديرين والمسؤولين فقط. سجّل الدخول بحسابك المسجّل في التطبيق.</p>
+    <form id="loginForm">
+      <label for="email">البريد الإلكتروني</label>
+      <input id="email" type="email" required dir="ltr">
+      <label for="password">كلمة المرور</label>
+      <input id="password" type="password" required>
+      <button type="submit">دخول</button>
+    </form>
+    <p class="muted">ليس لديك حساب؟ أنشئ حساباً من واجهة التطبيق أولاً، ثم اطلب من المسؤول تعيين دورك.</p>
+  </section>
+
+  <div id="panel" class="hidden">
+    <div class="tabs">
+      <button type="button" id="tabAds" class="on">الإعلانات</button>
+      <button type="button" id="tabUsers">المستخدمون والأدوار</button>
+    </div>
+
+    <section class="card" id="adsSection">
+      <h2 id="adFormTitle">إضافة إعلان</h2>
+      <form id="adForm">
+        <input type="hidden" id="adId">
+        <label for="adTitle">العنوان *</label>
+        <input id="adTitle" required>
+        <label for="adText">نص الإعلان</label>
+        <textarea id="adText"></textarea>
+        <label for="adImage">رابط الصورة</label>
+        <input id="adImage" dir="ltr" placeholder="https://…">
+        <label for="adLink">الرابط عند الضغط</label>
+        <input id="adLink" dir="ltr" placeholder="https://…">
+        <div class="row">
+          <div><label for="adPlacement">مكان العرض *</label>
+            <select id="adPlacement"><option value="both">بانر وبطاقة</option><option value="banner">بانر فقط</option><option value="card">بطاقة فقط</option></select></div>
+          <div><label for="adDuration">مدة العرض بالثواني</label>
+            <input id="adDuration" type="number" min="1" value="10"></div>
+        </div>
+        <label for="adTeaser">نص تشويقي</label>
+        <input id="adTeaser">
+        <div class="row">
+          <div><label for="adCity">المدينة</label><select id="adCity"><option value="">كل المدن</option></select></div>
+          <div><label for="adArea">المنطقة</label><select id="adArea"><option value="">كل المناطق</option></select></div>
+        </div>
+        <label><input type="checkbox" id="adActive" checked style="width:auto"> إعلان مفعّل</label>
+        <div class="row" style="margin-top:10px">
+          <button type="submit" id="adSubmit">إضافة الإعلان</button>
+          <button type="button" class="secondary hidden" id="adCancel">إلغاء التعديل</button>
+        </div>
+      </form>
+      <h2 style="margin-top:22px">الإعلانات الحالية</h2>
+      <div id="adsList"><p class="muted">جارٍ التحميل…</p></div>
+    </section>
+
+    <section class="card hidden" id="usersSection">
+      <h2>المستخدمون والأدوار</h2>
+      <p class="muted">الأدوار: مستخدم (يتصفح فقط)، مدير (يدير الإعلانات)، مسؤول (يدير الإعلانات والمستخدمين والأدوار). لا يمكنك تغيير دورك بنفسك.</p>
+      <div id="usersList"><p class="muted">جارٍ التحميل…</p></div>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+var BASE = window.location.pathname.split('/admin')[0].replace(/\/$/, '');
+function api(path, opts) {
+  opts = opts || {};
+  opts.headers = opts.headers || {};
+  var t = localStorage.getItem('aleppoSearchToken');
+  if (t) opts.headers['Authorization'] = 'Bearer ' + t;
+  if (opts.body) opts.headers['Content-Type'] = 'application/json';
+  return fetch(BASE + path, opts).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (d) {
+      if (!r.ok) { var e = new Error('http'); e.status = r.status; e.data = d; throw e; }
+      return d;
+    });
+  });
+}
+var errBox = document.getElementById('errBox'), okBox = document.getElementById('okBox');
+function showErr(msg) { errBox.textContent = msg; errBox.style.display = 'block'; okBox.style.display = 'none'; }
+function showOk(msg) { okBox.textContent = msg; okBox.style.display = 'block'; errBox.style.display = 'none'; }
+function hideMsg() { errBox.style.display = 'none'; okBox.style.display = 'none'; }
+function errText(e) {
+  var code = e && e.data && e.data.error;
+  if (code === 'invalid_credentials') return 'بيانات الدخول غير صحيحة.';
+  if (code === 'unauthorized') return 'انتهت الجلسة، سجّل الدخول مجدداً.';
+  if (code === 'admin_only') return 'هذه العملية للمسؤولين فقط.';
+  if (code === 'manager_only') return 'هذه العملية للمديرين والمسؤولين فقط.';
+  if (code === 'cannot_change_own_role') return 'لا يمكنك تغيير دورك بنفسك.';
+  if (code === 'service_unavailable') return 'الخادم غير متاح حالياً، حاول لاحقاً.';
+  return 'حدث خطأ، حاول مجدداً.';
+}
+var currentUser = null, citiesCache = [], areasCache = {};
+function roleLabel(r) { return r === 'admin' ? 'مسؤول' : r === 'manager' ? 'مدير' : 'مستخدم'; }
+
+document.getElementById('loginForm').addEventListener('submit', function (ev) {
+  ev.preventDefault(); hideMsg();
+  var email = document.getElementById('email').value.trim();
+  var password = document.getElementById('password').value;
+  api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: email, password: password }) })
+    .then(function (d) {
+      var token = d.token || d.jwt;
+      if (!token) throw new Error('no-token');
+      localStorage.setItem('aleppoSearchToken', token);
+      localStorage.setItem('aleppoSearchUser', JSON.stringify(d.user || {}));
+      return loadMe();
+    })
+    .catch(function (e) { showErr(errText(e)); });
+});
+document.getElementById('logoutBtn').addEventListener('click', function () {
+  localStorage.removeItem('aleppoSearchToken'); localStorage.removeItem('aleppoSearchUser');
+  currentUser = null; showLogin();
+});
+function showLogin() {
+  document.getElementById('loginCard').classList.remove('hidden');
+  document.getElementById('panel').classList.add('hidden');
+  document.getElementById('logoutBtn').classList.add('hidden');
+  document.getElementById('whoEmail').textContent = '';
+}
+function loadMe() {
+  return api('/api/profile').then(function (d) {
+    currentUser = d.user;
+    var role = currentUser.role || (currentUser.is_admin ? 'admin' : 'user');
+    if (role !== 'admin' && role !== 'manager') {
+      showLogin();
+      showErr('حسابك مسجّل بدور «مستخدم». اطلب من المسؤول تعيينك مديراً أو مسؤولاً لاستخدام هذه اللوحة.');
+      return;
+    }
+    document.getElementById('loginCard').classList.add('hidden');
+    document.getElementById('panel').classList.remove('hidden');
+    document.getElementById('logoutBtn').classList.remove('hidden');
+    document.getElementById('whoEmail').textContent = currentUser.email + ' (' + roleLabel(role) + ')';
+    document.getElementById('tabUsers').style.display = role === 'admin' ? '' : 'none';
+    loadCities(); loadAds();
+    if (role === 'admin') loadUsers();
+  }).catch(function (e) {
+    localStorage.removeItem('aleppoSearchToken');
+    showLogin(); showErr(errText(e));
+  });
+}
+function loadCities() {
+  api('/api/cities').then(function (d) {
+    citiesCache = d.cities || [];
+    var sel = document.getElementById('adCity');
+    sel.innerHTML = '<option value="">كل المدن</option>' + citiesCache.map(function (c) {
+      return '<option value="' + c.id + '" data-name="' + c.name.replace(/"/g, '') + '">' + c.name + '</option>';
+    }).join('');
+  }).catch(function () {});
+}
+document.getElementById('adCity').addEventListener('change', function () {
+  var id = this.value, areaSel = document.getElementById('adArea');
+  areaSel.innerHTML = '<option value="">كل المناطق</option>';
+  if (!id) return;
+  if (areasCache[id]) { fillAreas(areasCache[id]); return; }
+  api('/api/cities/' + id + '/areas').then(function (d) {
+    areasCache[id] = d.areas || []; fillAreas(areasCache[id]);
+  }).catch(function () {});
+});
+function fillAreas(areas) {
+  var areaSel = document.getElementById('adArea');
+  areaSel.innerHTML = '<option value="">كل المناطق</option>' + areas.map(function (a) {
+    return '<option value="' + a.name.replace(/"/g, '') + '">' + a.name + '</option>';
+  }).join('');
+}
+function cityNameById(id) {
+  var c = citiesCache.filter(function (x) { return String(x.id) === String(id); })[0];
+  return c ? c.name : '';
+}
+function loadAds() {
+  var list = document.getElementById('adsList');
+  api('/api/ads?active=all').then(function (d) {
+    var ads = d.ads || [];
+    if (!ads.length) { list.innerHTML = '<p class="muted">لا توجد إعلانات بعد.</p>'; return; }
+    var h = '<table><tr><th>العنوان</th><th>الموضع</th><th>المدينة/المنطقة</th><th>الحالة</th><th>إجراءات</th></tr>';
+    ads.forEach(function (a) {
+      h += '<tr><td><b>' + esc(a.title) + '</b><br><span class="muted">' + esc(a.text || '') + '</span></td>'
+        + '<td>' + (a.placement === 'banner' ? 'بانر' : a.placement === 'card' ? 'بطاقة' : 'بانر وبطاقة') + '</td>'
+        + '<td>' + esc(a.city || 'كل المدن') + ' / ' + esc(a.area || 'كل المناطق') + '</td>'
+        + '<td>' + (a.active ? '<span class="badge green">مفعّل</span>' : '<span class="badge grey">موقوف</span>') + '</td>'
+        + '<td><div class="actions"><button type="button" data-edit="' + a.id + '">تعديل</button>'
+        + '<button type="button" data-toggle="' + a.id + '" data-active="' + (a.active ? '0' : '1') + '">' + (a.active ? 'إيقاف' : 'تفعيل') + '</button>'
+        + '<button type="button" class="danger" data-del="' + a.id + '">حذف</button></div></td></tr>';
+    });
+    list.innerHTML = h + '</table>';
+    list.querySelectorAll('[data-edit]').forEach(function (b) { b.addEventListener('click', function () { startEdit(Number(b.getAttribute('data-edit'))); }); });
+    list.querySelectorAll('[data-toggle]').forEach(function (b) { b.addEventListener('click', function () { toggleAd(Number(b.getAttribute('data-toggle')), b.getAttribute('data-active') === '1'); }); });
+    list.querySelectorAll('[data-del]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('حذف هذا الإعلان نهائياً؟')) deleteAd(Number(b.getAttribute('data-del'))); }); });
+  }).catch(function (e) { list.innerHTML = '<p class="muted">' + errText(e) + '</p>'; });
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function adPayload() {
+  var citySel = document.getElementById('adCity');
+  var cityName = citySel.value ? cityNameById(citySel.value) : '';
+  return {
+    title: document.getElementById('adTitle').value.trim(),
+    text: document.getElementById('adText').value.trim() || null,
+    image_url: document.getElementById('adImage').value.trim() || null,
+    link: document.getElementById('adLink').value.trim() || null,
+    placement: document.getElementById('adPlacement').value,
+    teaser_text: document.getElementById('adTeaser').value.trim() || null,
+    duration_seconds: Math.max(1, Number(document.getElementById('adDuration').value) || 10),
+    city: cityName || null,
+    area: document.getElementById('adArea').value || null,
+    active: document.getElementById('adActive').checked
+  };
+}
+function startEdit(id) {
+  api('/api/ads?active=all').then(function (d) {
+    var a = (d.ads || []).filter(function (x) { return x.id === id; })[0];
+    if (!a) return;
+    document.getElementById('adId').value = a.id;
+    document.getElementById('adTitle').value = a.title || '';
+    document.getElementById('adText').value = a.text || '';
+    document.getElementById('adImage').value = a.image_url || '';
+    document.getElementById('adLink').value = a.link || '';
+    document.getElementById('adPlacement').value = a.placement || 'both';
+    document.getElementById('adTeaser').value = a.teaser_text || '';
+    document.getElementById('adDuration').value = a.duration_seconds || 10;
+    document.getElementById('adActive').checked = !!a.active;
+    var citySel = document.getElementById('adCity');
+    var match = citiesCache.filter(function (c) { return c.name === a.city; })[0];
+    citySel.value = match ? String(match.id) : '';
+    citySel.dispatchEvent(new Event('change'));
+    setTimeout(function () { document.getElementById('adArea').value = a.area || ''; }, 300);
+    document.getElementById('adFormTitle').textContent = 'تعديل الإعلان';
+    document.getElementById('adSubmit').textContent = 'حفظ التعديلات';
+    document.getElementById('adCancel').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }).catch(function (e) { showErr(errText(e)); });
+}
+function resetAdForm() {
+  document.getElementById('adForm').reset();
+  document.getElementById('adId').value = '';
+  document.getElementById('adDuration').value = 10;
+  document.getElementById('adActive').checked = true;
+  document.getElementById('adArea').innerHTML = '<option value="">كل المناطق</option>';
+  document.getElementById('adFormTitle').textContent = 'إضافة إعلان';
+  document.getElementById('adSubmit').textContent = 'إضافة الإعلان';
+  document.getElementById('adCancel').classList.add('hidden');
+}
+document.getElementById('adCancel').addEventListener('click', resetAdForm);
+document.getElementById('adForm').addEventListener('submit', function (ev) {
+  ev.preventDefault(); hideMsg();
+  var id = document.getElementById('adId').value;
+  var req = id
+    ? api('/api/ads/' + id, { method: 'PUT', body: JSON.stringify(adPayload()) })
+    : api('/api/ads', { method: 'POST', body: JSON.stringify(adPayload()) });
+  req.then(function () { showOk(id ? 'حُفظت التعديلات.' : 'أُضيف الإعلان.'); resetAdForm(); loadAds(); })
+    .catch(function (e) { showErr(errText(e)); });
+});
+function toggleAd(id, active) {
+  api('/api/ads/' + id, { method: 'PUT', body: JSON.stringify({ active: active }) })
+    .then(function () { loadAds(); }).catch(function (e) { showErr(errText(e)); });
+}
+function deleteAd(id) {
+  fetch(BASE + '/api/ads/' + id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + localStorage.getItem('aleppoSearchToken') } })
+    .then(function (r) { if (!r.ok) throw new Error('http'); loadAds(); showOk('حُذف الإعلان.'); })
+    .catch(function (e) { showErr(errText(e)); });
+}
+function loadUsers() {
+  var list = document.getElementById('usersList');
+  api('/api/admin/users').then(function (d) {
+    var users = d.users || [];
+    if (!users.length) { list.innerHTML = '<p class="muted">لا يوجد مستخدمون.</p>'; return; }
+    var h = '<table><tr><th>البريد</th><th>المدينة/المنطقة</th><th>الدور</th><th>إجراء</th></tr>';
+    users.forEach(function (u) {
+      var role = u.role || (u.is_admin ? 'admin' : 'user');
+      var self = currentUser && String(u.id) === String(currentUser.id);
+      h += '<tr><td dir="ltr">' + esc(u.email) + '</td><td>' + esc(u.city || '—') + ' / ' + esc(u.area || '—') + '</td>'
+        + '<td><select data-role-for="' + u.id + '"' + (self ? ' disabled' : '') + '>'
+        + '<option value="user"' + (role === 'user' ? ' selected' : '') + '>مستخدم</option>'
+        + '<option value="manager"' + (role === 'manager' ? ' selected' : '') + '>مدير</option>'
+        + '<option value="admin"' + (role === 'admin' ? ' selected' : '') + '>مسؤول</option></select></td>'
+        + '<td>' + (self ? '<span class="muted">حسابك</span>' : '<button type="button" data-save-role="' + u.id + '">حفظ الدور</button>') + '</td></tr>';
+    });
+    list.innerHTML = h + '</table>';
+    list.querySelectorAll('[data-save-role]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-save-role');
+        var sel = list.querySelector('[data-role-for="' + id + '"]');
+        api('/api/admin/users/' + id + '/role', { method: 'PUT', body: JSON.stringify({ role: sel.value }) })
+          .then(function () { showOk('حُفظ الدور.'); loadUsers(); })
+          .catch(function (e) { showErr(errText(e)); });
+      });
+    });
+  }).catch(function (e) { list.innerHTML = '<p class="muted">' + errText(e) + '</p>'; });
+}
+document.getElementById('tabAds').addEventListener('click', function () {
+  this.classList.add('on'); document.getElementById('tabUsers').classList.remove('on');
+  document.getElementById('adsSection').classList.remove('hidden');
+  document.getElementById('usersSection').classList.add('hidden');
+});
+document.getElementById('tabUsers').addEventListener('click', function () {
+  this.classList.add('on'); document.getElementById('tabAds').classList.remove('on');
+  document.getElementById('usersSection').classList.remove('hidden');
+  document.getElementById('adsSection').classList.add('hidden');
+  loadUsers();
+});
+if (localStorage.getItem('aleppoSearchToken')) { loadMe(); }
+</script>
+</body>
+</html>

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
   city          TEXT,
   area          TEXT,
   is_admin      BOOLEAN NOT NULL DEFAULT FALSE,
+  role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'manager', 'admin')),
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
