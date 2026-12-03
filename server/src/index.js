@@ -383,12 +383,24 @@ function cardToRow(c) {
 
 app.get('/api/posts', async (_req, res) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT post_id, group_id, group_name, summary, text, category,
+    const baseCols = `post_id, group_id, group_name, summary, text, category,
               condition, price_text, image_url, post_url, photo_only, city,
-              posted_at, links
-       FROM app_posts ORDER BY posted_at DESC NULLS LAST, post_id DESC`,
-    );
+              posted_at`;
+    let rows;
+    try {
+      // The links column is optional: it exists only after the
+      // migration-posts-links migration runs. Without it, fall back to the
+      // single post_url link so a redeploy can never break this read.
+      ({ rows } = await pool.query(
+        `SELECT ${baseCols}, links FROM app_posts ORDER BY posted_at DESC NULLS LAST, post_id DESC`,
+      ));
+    } catch (err) {
+      if (err.code !== '42703') throw err;
+      ({ rows } = await pool.query(
+        `SELECT ${baseCols} FROM app_posts ORDER BY posted_at DESC NULLS LAST, post_id DESC`,
+      ));
+      rows.forEach((r) => { r.links = null; });
+    }
     const cards = rows.map((r) => {
       const storedLinks = Array.isArray(r.links)
         ? r.links.filter((l) => l && typeof l.url === 'string')
@@ -425,25 +437,44 @@ app.post('/api/posts/sync', async (req, res) => {
   const cards = req.body && Array.isArray(req.body.cards) ? req.body.cards : null;
   if (!cards) return res.status(400).json({ error: 'cards_required' });
   const client = await pool.connect();
-  try {
+  // The links column is optional: it exists only after the
+  // migration-posts-links migration runs. Sync with it when present, and
+  // retry without it on an undefined-column error, so a redeploy can never
+  // break publishing.
+  async function insertAll(includeLinks) {
     await client.query('BEGIN');
     await client.query('DELETE FROM app_posts');
     for (const c of cards) {
       const r = cardToRow(c);
       if (!r.post_id || !r.posted_at || Number.isNaN(r.posted_at.getTime())) continue;
+      const cols = ['post_id', 'group_id', 'group_name', 'summary', 'text',
+        'category', 'condition', 'price_text', 'image_url', 'post_url',
+        'photo_only', 'city', 'posted_at'];
+      const vals = [r.post_id, r.group_id, r.group_name, r.summary, r.text,
+        r.category, r.condition, r.price_text, r.image_url, r.post_url,
+        r.photo_only, r.city, r.posted_at];
+      if (includeLinks) {
+        cols.push('links');
+        vals.push(JSON.stringify(r.links));
+      }
+      const placeholders = vals.map((_, i) => (i === vals.length - 1 && includeLinks ? `$${i + 1}::jsonb` : `$${i + 1}`)).join(',');
       await client.query(
-        `INSERT INTO app_posts
-           (post_id, group_id, group_name, summary, text, category, condition,
-            price_text, image_url, post_url, photo_only, city, posted_at, links)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)`,
-        [r.post_id, r.group_id, r.group_name, r.summary, r.text, r.category,
-          r.condition, r.price_text, r.image_url, r.post_url, r.photo_only,
-          r.city, r.posted_at, JSON.stringify(r.links)],
+        `INSERT INTO app_posts (${cols.join(', ')}) VALUES (${placeholders})`,
+        vals,
       );
     }
     // Pruning parity with the collector file: keep 7 days.
     await client.query(`DELETE FROM app_posts WHERE posted_at < now() - interval '7 days'`);
     await client.query('COMMIT');
+  }
+  try {
+    try {
+      await insertAll(true);
+    } catch (err) {
+      if (err.code !== '42703') throw err;
+      await client.query('ROLLBACK').catch(() => {});
+      await insertAll(false);
+    }
     const { rows } = await client.query('SELECT COUNT(*)::int AS n FROM app_posts');
     return res.json({ ok: true, count: rows[0].n });
   } catch (err) {
