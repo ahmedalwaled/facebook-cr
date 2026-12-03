@@ -11,6 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 
@@ -35,7 +36,7 @@ app.use(
     },
   }),
 );
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '10mb' })); // 10mb: the posts sync payload carries the whole card set.
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -342,6 +343,106 @@ app.delete('/api/ads/:id', requireAuth, requireManager, async (req, res) => {
 // ---------------------------------------------------------------------------
 // Admin: user list and role assignment (admin only). Roles: user, manager,
 // admin. A manager may manage ads; only an admin may manage users/roles.
+// ---------------------------------------------------------------------------
+// Posts — the public app reads its cards from the database (Stage 3).
+// GET /api/posts is a public read, newest-first. POST /api/posts/sync
+// replaces the whole set in one transaction and is protected by a shared
+// secret (SYNC_SECRET env, sent as X-Sync-Secret); it stays disabled
+// (503) while no secret is configured, so the table can never be written
+// without one. The sync payload uses the collector's card shape; only the
+// short verified summary/description is stored — never full post text,
+// never phone numbers (the collector strips those before sync).
+// ---------------------------------------------------------------------------
+const SYNC_SECRET = process.env.SYNC_SECRET || '';
+
+function cardToRow(c) {
+  const links = Array.isArray(c.links) ? c.links : [];
+  const first = links[0] || {};
+  const url = typeof first.url === 'string' ? first.url : '';
+  const groupMatch = /\/groups\/(\d+)/.exec(url);
+  return {
+    post_id: String(c.id),
+    group_id: groupMatch ? groupMatch[1] : null,
+    group_name: typeof first.group === 'string' ? first.group : null,
+    summary: typeof c.summary === 'string' ? c.summary : '',
+    text: typeof c.description === 'string' ? c.description : null,
+    category: typeof c.category === 'string' ? c.category : null,
+    condition: typeof c.condition === 'string' ? c.condition : null,
+    price_text: null,
+    image_url: typeof c.media_url === 'string' ? c.media_url : null,
+    post_url: url || null,
+    photo_only: c.photo_only === true,
+    city: typeof c.city === 'string' ? c.city : null,
+    posted_at: c.created ? new Date(c.created) : null,
+  };
+}
+
+app.get('/api/posts', async (_req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT post_id, group_id, group_name, summary, text, category,
+              condition, price_text, image_url, post_url, photo_only, city,
+              posted_at
+       FROM app_posts ORDER BY posted_at DESC NULLS LAST, post_id DESC`,
+    );
+    const cards = rows.map((r) => ({
+      id: r.post_id,
+      summary: r.summary,
+      description: r.text,
+      category: r.category,
+      condition: r.condition,
+      photo_only: r.photo_only,
+      created: r.posted_at ? new Date(r.posted_at).toISOString() : null,
+      city: r.city,
+      media_url: r.image_url,
+      links: r.post_url ? [{ group: r.group_name, url: r.post_url }] : [],
+    }));
+    return res.json({ cards, generated_at: new Date().toISOString() });
+  } catch (err) {
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.post('/api/posts/sync', async (req, res) => {
+  if (!SYNC_SECRET) return res.status(503).json({ error: 'sync_not_configured' });
+  const provided = req.headers['x-sync-secret'] || '';
+  const a = Buffer.from(String(provided));
+  const b = Buffer.from(SYNC_SECRET);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const cards = req.body && Array.isArray(req.body.cards) ? req.body.cards : null;
+  if (!cards) return res.status(400).json({ error: 'cards_required' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM app_posts');
+    for (const c of cards) {
+      const r = cardToRow(c);
+      if (!r.post_id || !r.posted_at || Number.isNaN(r.posted_at.getTime())) continue;
+      await client.query(
+        `INSERT INTO app_posts
+           (post_id, group_id, group_name, summary, text, category, condition,
+            price_text, image_url, post_url, photo_only, city, posted_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [r.post_id, r.group_id, r.group_name, r.summary, r.text, r.category,
+          r.condition, r.price_text, r.image_url, r.post_url, r.photo_only,
+          r.city, r.posted_at],
+      );
+    }
+    // Pruning parity with the collector file: keep 7 days.
+    await client.query(`DELETE FROM app_posts WHERE posted_at < now() - interval '7 days'`);
+    await client.query('COMMIT');
+    const { rows } = await client.query('SELECT COUNT(*)::int AS n FROM app_posts');
+    return res.json({ ok: true, count: rows[0].n });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    return sendDbOrServerError(res, err);
+  } finally {
+    client.release();
+  }
+});
+
 // An admin cannot change their own role here.
 // ---------------------------------------------------------------------------
 app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => {
