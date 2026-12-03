@@ -374,6 +374,10 @@ function cardToRow(c) {
     photo_only: c.photo_only === true,
     city: typeof c.city === 'string' ? c.city : null,
     posted_at: c.created ? new Date(c.created) : null,
+    links: links.map((l) => ({
+      group: typeof l.group === 'string' ? l.group : null,
+      url: typeof l.url === 'string' ? l.url : null,
+    })).filter((l) => l.url),
   };
 }
 
@@ -382,21 +386,28 @@ app.get('/api/posts', async (_req, res) => {
     const { rows } = await pool.query(
       `SELECT post_id, group_id, group_name, summary, text, category,
               condition, price_text, image_url, post_url, photo_only, city,
-              posted_at
+              posted_at, links
        FROM app_posts ORDER BY posted_at DESC NULLS LAST, post_id DESC`,
     );
-    const cards = rows.map((r) => ({
-      id: r.post_id,
-      summary: r.summary,
-      description: r.text,
-      category: r.category,
-      condition: r.condition,
-      photo_only: r.photo_only,
-      created: r.posted_at ? new Date(r.posted_at).toISOString() : null,
-      city: r.city,
-      media_url: r.image_url,
-      links: r.post_url ? [{ group: r.group_name, url: r.post_url }] : [],
-    }));
+    const cards = rows.map((r) => {
+      const storedLinks = Array.isArray(r.links)
+        ? r.links.filter((l) => l && typeof l.url === 'string')
+        : [];
+      return {
+        id: r.post_id,
+        summary: r.summary,
+        description: r.text,
+        category: r.category,
+        condition: r.condition,
+        photo_only: r.photo_only,
+        created: r.posted_at ? new Date(r.posted_at).toISOString() : null,
+        city: r.city,
+        media_url: r.image_url,
+        links: storedLinks.length
+          ? storedLinks
+          : (r.post_url ? [{ group: r.group_name, url: r.post_url }] : []),
+      };
+    });
     return res.json({ cards, generated_at: new Date().toISOString() });
   } catch (err) {
     return sendDbOrServerError(res, err);
@@ -423,11 +434,11 @@ app.post('/api/posts/sync', async (req, res) => {
       await client.query(
         `INSERT INTO app_posts
            (post_id, group_id, group_name, summary, text, category, condition,
-            price_text, image_url, post_url, photo_only, city, posted_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+            price_text, image_url, post_url, photo_only, city, posted_at, links)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)`,
         [r.post_id, r.group_id, r.group_name, r.summary, r.text, r.category,
           r.condition, r.price_text, r.image_url, r.post_url, r.photo_only,
-          r.city, r.posted_at],
+          r.city, r.posted_at, JSON.stringify(r.links)],
       );
     }
     // Pruning parity with the collector file: keep 7 days.
