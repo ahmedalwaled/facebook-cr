@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
   city          TEXT,
   area          TEXT,
   is_admin      BOOLEAN NOT NULL DEFAULT FALSE,
-  role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'manager', 'admin')),
+  role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'manager', 'admin', 'publisher')),
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS app_posts (
   condition   TEXT,
   price_text  TEXT,
   image_url   TEXT,
+  video_url   TEXT,
   post_url    TEXT,
   posted_at   TIMESTAMPTZ,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()

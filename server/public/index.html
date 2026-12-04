@@ -190,38 +190,6 @@
         border: none; border-radius: 12px;
       }
       .ad-submit:active { background: var(--teal-dark); }
-      /* ---- Account: login button, signed-in email and logout in the
-         header, plus the login / register / profile modal ---- */
-      .auth-btn {
-        flex: 0 0 auto; font: inherit; font-size: 0.92rem; font-weight: 800;
-        min-height: 38px; padding: 6px 16px; cursor: pointer;
-        border-radius: 999px; border: 1.5px solid var(--teal);
-        background: var(--surface); color: var(--accent-text);
-        display: inline-flex; align-items: center; gap: 6px;
-      }
-      .auth-btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
-      .auth-btn:active { background: var(--teal-soft); }
-      .auth-user {
-        flex: 0 1 auto; min-width: 0; max-width: 34vw;
-        font-size: 0.9rem; font-weight: 700; color: var(--ink-soft);
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        background: none; border: none; cursor: pointer; font-family: inherit;
-        padding: 4px 2px; text-align: start;
-      }
-      .auth-tabs { margin-bottom: 2px; }
-      /* The auth form's fields must always render: the email and password
-         fields unconditionally, and the city/area fields whenever the form
-         carries .reg (register mode, set by setAuthMode). Visibility is
-         driven by this class alone — never by the hidden attribute — so no
-         other rule can collapse the fields. */
-      #authForm .ad-field { display: flex !important; visibility: visible; }
-      #authForm .ad-input { display: block; width: 100%; min-height: 48px; }
-      #authForm:not(.reg) .reg-only { display: none !important; }
-      .auth-err { margin: 0; font-size: 0.95rem; font-weight: 700; color: #b91c1c; }
-      @media (prefers-color-scheme: dark) { .auth-err { color: #f87171; } }
-      .auth-note { margin: 0; color: var(--ink-soft); font-size: 0.98rem; line-height: 1.7; }
-      .auth-who { margin: 0; font-size: 1rem; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
-
       /* ---- Server ad matching the signed-in user's own area: a light
          teal frame around that ad's content ---- */
       .ad-hit.area-match {
@@ -558,9 +526,6 @@
       <header class="title-row">
         <h1>محرك بحث فيس بوك</h1>
         <div class="header-actions">
-          <button type="button" class="auth-user" id="authUser" hidden title="المدينة والمنطقة في حسابي"></button>
-          <button type="button" class="auth-btn" id="authBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>تسجيل الدخول</button>
-          <button type="button" class="auth-btn" id="logoutBtn" hidden>تسجيل الخروج</button>
           <button type="button" class="ad-teaser" id="adTeaser" aria-label="أعلن هنا — الانتقال إلى قسم الإعلانات"><span class="ad-teaser-text" id="adTeaserText"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg><span id="adTeaserLabel">أعلن هنا</span></span></button>
         </div>
       </header>
@@ -663,7 +628,7 @@
           <button type="button" class="modal-close" id="pvClose" aria-label="إغلاق المعاينة">✕ إغلاق</button>
         </div>
         <h2 class="modal-summary" id="pvSummary"></h2>
-        <div id="pvImgWrap" hidden><img class="modal-img" id="pvImg" alt="" /></div>
+        <div id="pvImgWrap" hidden><img class="modal-img" id="pvImg" alt="" /><video class="modal-img" id="pvVideo" controls preload="none" playsinline hidden></video></div>
         <p class="meta modal-meta" id="pvMeta"></p>
         <div class="also" id="pvAlso" hidden></div>
         <div class="modal-actions">
@@ -672,56 +637,6 @@
         </div>
         <a class="open-btn" id="pvOpen" href="#" target="_blank" rel="noopener noreferrer">فتح المنشور على فيسبوك <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a>
         <button type="button" class="modal-back" id="pvBack">عودة إلى نتائج البحث</button>
-      </div>
-    </div>
-
-    <div class="modal-backdrop" id="authModal" hidden>
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-        <div class="modal-top">
-          <h2 class="filters-title" id="authTitle">تسجيل الدخول</h2>
-          <button type="button" class="modal-close" id="authClose" aria-label="إغلاق نافذة الدخول">✕ إغلاق</button>
-        </div>
-        <div id="authGuest">
-          <div class="chips auth-tabs" role="group" aria-label="طريقة الدخول">
-            <button type="button" class="chip" id="tabLogin" aria-pressed="true">دخول</button>
-            <button type="button" class="chip" id="tabRegister" aria-pressed="false">حساب جديد</button>
-          </div>
-          <form class="ad-form" id="authForm">
-            <div class="ad-field">
-              <label for="authEmail">البريد الإلكتروني</label>
-              <input class="ad-input ltr" id="authEmail" type="email" autocomplete="email" placeholder="name@example.com" />
-            </div>
-            <div class="ad-field">
-              <label for="authPass">كلمة المرور</label>
-              <input class="ad-input ltr" id="authPass" type="password" autocomplete="current-password" placeholder="8 أحرف على الأقل" />
-            </div>
-            <div class="ad-field reg-only" id="authCityField">
-              <label for="authCity">المدينة</label>
-              <select class="ad-input" id="authCity"></select>
-            </div>
-            <div class="ad-field reg-only" id="authAreaField">
-              <label for="authArea">المنطقة</label>
-              <select class="ad-input" id="authArea"></select>
-            </div>
-            <p class="auth-err" id="authErr" hidden></p>
-            <button type="submit" class="ad-submit" id="authSubmit">دخول</button>
-          </form>
-        </div>
-        <div id="authProfile" hidden>
-          <p class="auth-who" id="authWho"></p>
-          <form class="ad-form" id="profileForm">
-            <div class="ad-field">
-              <label for="pfCity">المدينة</label>
-              <select class="ad-input" id="pfCity"></select>
-            </div>
-            <div class="ad-field">
-              <label for="pfArea">المنطقة</label>
-              <select class="ad-input" id="pfArea"></select>
-            </div>
-            <p class="auth-err" id="pfErr" hidden></p>
-            <button type="submit" class="ad-submit">حفظ المدينة والمنطقة</button>
-          </form>
-        </div>
       </div>
     </div>
 
@@ -1249,24 +1164,9 @@
       // included) whenever the server cannot be reached.
       // ================================================================
       var API_BASE = 'https://playwait.app/facebook-search';
-      var TOKEN_KEY = 'aleppoSearchToken';
-      var USER_KEY = 'aleppoSearchUser';
-      var authToken = '';
-      var authUser = null;
-      try { authToken = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { authToken = ''; }
-      try {
-        var savedUser = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
-        if (savedUser && typeof savedUser === 'object') authUser = savedUser;
-      } catch (e) { authUser = null; }
-      // The signed-in user's saved place: ids for the selects, names
-      // for the ads request.
+      // No accounts on the public page: visitors browse without signing in.
+      // Ads are served unpersonalised; account management lives only in /admin.
       var myCityId = null, myAreaId = null, myCityName = '', myAreaName = '';
-      if (authUser) {
-        myCityId = authUser.city_id != null ? authUser.city_id : null;
-        myAreaId = authUser.area_id != null ? authUser.area_id : null;
-        myCityName = authUser.city_name || (typeof authUser.city === 'string' ? authUser.city : '') || '';
-        myAreaName = authUser.area_name || (typeof authUser.area === 'string' ? authUser.area : '') || '';
-      }
 
       function api(path, opts) {
         opts = opts || {};
@@ -1276,10 +1176,6 @@
         // browser skips the preflight round-trip — the step that was
         // failing in the app webview and blocking the cities list.
         if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-        if (opts.auth) {
-          if (!authToken) { var noTok = new Error('no-token'); noTok.status = 401; return Promise.reject(noTok); }
-          headers['Authorization'] = 'Bearer ' + authToken;
-        }
         var init = { method: opts.method || 'GET', headers: headers };
         if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
         return fetch(API_BASE + path, init).then(function (res) {
@@ -1309,47 +1205,6 @@
         if (err.status === 403) return 'ليس لديك صلاحية للقيام بهذا الإجراء';
         return 'حدث خطأ غير متوقع، حاول مرة أخرى';
       }
-      function saveSession(token, user) {
-        authToken = token || '';
-        authUser = user || null;
-        try {
-          if (authToken) localStorage.setItem(TOKEN_KEY, authToken); else localStorage.removeItem(TOKEN_KEY);
-          if (authUser) localStorage.setItem(USER_KEY, JSON.stringify(authUser)); else localStorage.removeItem(USER_KEY);
-        } catch (e) {}
-        syncAuthHeader();
-      }
-      function clearSession() {
-        myCityId = null; myAreaId = null; myCityName = ''; myAreaName = '';
-        saveSession('', null);
-      }
-      function applyProfile(p) {
-        if (!p || typeof p !== 'object') return;
-        var prof = p.user || p.profile || p;
-        if (!prof || typeof prof !== 'object') return;
-        if (prof.city_id != null) myCityId = prof.city_id;
-        if (prof.area_id != null) myAreaId = prof.area_id;
-        if (prof.city_name) myCityName = String(prof.city_name);
-        else if (typeof prof.city === 'string' && prof.city) myCityName = prof.city;
-        if (prof.area_name) myAreaName = String(prof.area_name);
-        else if (typeof prof.area === 'string' && prof.area) myAreaName = prof.area;
-        if (authUser) {
-          if (prof.email) authUser.email = prof.email;
-          authUser.city_id = myCityId; authUser.area_id = myAreaId;
-          authUser.city_name = myCityName; authUser.area_name = myAreaName;
-          try { localStorage.setItem(USER_KEY, JSON.stringify(authUser)); } catch (e) {}
-        }
-      }
-      function loadProfile() {
-        if (!authToken) return Promise.resolve();
-        return api('/api/profile', { auth: true }).then(function (data) {
-          applyProfile(data);
-        }).catch(function (err) {
-          // An expired or rejected token quietly returns the app to
-          // the signed-out state; any other failure keeps the session.
-          if (err && err.status === 401) { clearSession(); serverAds = null; renderBanner(); render(); }
-        });
-      }
-
       // ---- Cities and areas: fetched from the server, with the
       // server's own current list (read from /api/cities and each
       // city's /areas on 2026-12-02) kept in the page as a fallback,
@@ -1427,25 +1282,8 @@
         };
       }
       function resolveAdsQuery() {
-        if (!authToken) return Promise.resolve('');
-        if (myCityName && myAreaName) {
-          return Promise.resolve('?city=' + encodeURIComponent(myCityName) + '&area=' + encodeURIComponent(myAreaName));
-        }
-        if (myCityId == null || myAreaId == null) return Promise.resolve('');
-        // Only ids are known (an older session): resolve names first.
-        return loadCities().then(function (cities) {
-          var city = null;
-          cities.forEach(function (c) { if (String(c.id) === String(myCityId)) city = c; });
-          if (!city) return '';
-          myCityName = city.name;
-          return loadAreas(city.id).then(function (areas) {
-            var area = null;
-            areas.forEach(function (a) { if (String(a.id) === String(myAreaId)) area = a; });
-            if (!area) return '';
-            myAreaName = area.name;
-            return '?city=' + encodeURIComponent(myCityName) + '&area=' + encodeURIComponent(myAreaName);
-          });
-        }).catch(function () { return ''; });
+        // No signed-in profile on the public page: ads are unpersonalised.
+        return Promise.resolve('');
       }
       function refreshServerAds() {
         resolveAdsQuery().then(function (q) {
@@ -1460,247 +1298,9 @@
         });
       }
 
-      // ---- Header account controls ----
-      var authBtn = document.getElementById('authBtn');
-      var logoutBtn = document.getElementById('logoutBtn');
-      var authUserBtn = document.getElementById('authUser');
-      function syncAuthHeader() {
-        var logged = !!authToken;
-        authBtn.hidden = logged;
-        logoutBtn.hidden = !logged;
-        authUserBtn.hidden = !logged;
-        if (logged) authUserBtn.textContent = (authUser && authUser.email) || '';
-      }
-      logoutBtn.addEventListener('click', function () {
-        clearSession();
-        serverAds = null;
-        renderBanner(); render();
-        refreshServerAds();
-        showToast('تم تسجيل الخروج');
-      });
-      authBtn.addEventListener('click', function () { openAuth('login'); });
-      authUserBtn.addEventListener('click', function () { openAuth('profile'); });
-
-      // ---- Login / register / profile modal ----
-      var authModal = document.getElementById('authModal');
-      var authTitle = document.getElementById('authTitle');
-      var authGuest = document.getElementById('authGuest');
-      var authProfileEl = document.getElementById('authProfile');
-      var authForm = document.getElementById('authForm');
-      var authEmail = document.getElementById('authEmail');
-      var authPass = document.getElementById('authPass');
-      var authCityField = document.getElementById('authCityField');
-      var authAreaField = document.getElementById('authAreaField');
-      var authCity = document.getElementById('authCity');
-      var authArea = document.getElementById('authArea');
-      var authErr = document.getElementById('authErr');
-      var authSubmit = document.getElementById('authSubmit');
-      var tabLogin = document.getElementById('tabLogin');
-      var tabRegister = document.getElementById('tabRegister');
-      var pfCity = document.getElementById('pfCity');
-      var pfArea = document.getElementById('pfArea');
-      var pfErr = document.getElementById('pfErr');
-      var authMode = 'login';
-      var authBusy = false;
-
-      function showAuthErr(msg) { authErr.textContent = msg; authErr.hidden = !msg; }
-      function showPfErr(msg) { pfErr.textContent = msg; pfErr.hidden = !msg; }
-      function setAuthMode(mode) {
-        authMode = mode;
-        var reg = mode === 'register';
-        tabLogin.setAttribute('aria-pressed', reg ? 'false' : 'true');
-        tabRegister.setAttribute('aria-pressed', reg ? 'true' : 'false');
-        authForm.classList.toggle('reg', reg);
-        authTitle.textContent = reg ? 'حساب جديد' : 'تسجيل الدخول';
-        authSubmit.textContent = reg ? 'إنشاء الحساب' : 'دخول';
-        authPass.setAttribute('autocomplete', reg ? 'new-password' : 'current-password');
-        showAuthErr('');
-        if (reg) fillAuthCities();
-      }
-      tabLogin.addEventListener('click', function () { setAuthMode('login'); });
-      tabRegister.addEventListener('click', function () { setAuthMode('register'); });
-
-      function fillAuthCities() {
-        loadCities().then(function (cities) {
-          fillSelect(authCity, cities, 'id', 'اختر المدينة', authCity.value || '');
-          if (authCity.value) return fillAuthAreas(authCity.value);
-          fillSelect(authArea, [], 'id', 'اختر المنطقة أولاً', '');
-        }).catch(function () {
-          fillSelect(authCity, [], 'id', 'تعذّر تحميل المدن', '');
-          fillSelect(authArea, [], 'id', 'اختر المنطقة', '');
-        });
-      }
-      function fillAuthAreas(cityId) {
-        return loadAreas(cityId).then(function (areas) {
-          fillSelect(authArea, areas, 'id', 'اختر المنطقة', '');
-        }).catch(function () {
-          fillSelect(authArea, [], 'id', 'تعذّر تحميل المناطق', '');
-        });
-      }
-      authCity.addEventListener('change', function () {
-        if (authCity.value) fillAuthAreas(authCity.value);
-        else fillSelect(authArea, [], 'id', 'اختر المنطقة أولاً', '');
-      });
-
-      function fillProfileForm() {
-        document.getElementById('authWho').textContent = 'مسجّل الدخول: ' + ((authUser && authUser.email) || '');
-        showPfErr('');
-        loadCities().then(function (cities) {
-          fillSelect(pfCity, cities, 'id', 'اختر المدينة', myCityId);
-          if (myCityName && String(pfCity.value) !== String(myCityId)) {
-            cities.forEach(function (c) { if (c.name === myCityName) { pfCity.value = String(c.id); myCityId = c.id; } });
-          }
-          if (pfCity.value) {
-            return loadAreas(pfCity.value).then(function (areas) {
-              fillSelect(pfArea, areas, 'id', 'اختر المنطقة', myAreaId);
-              if (myAreaName && String(pfArea.value) !== String(myAreaId)) {
-                areas.forEach(function (a) { if (a.name === myAreaName) { pfArea.value = String(a.id); myAreaId = a.id; } });
-              }
-            });
-          }
-          fillSelect(pfArea, [], 'id', 'اختر المنطقة أولاً', '');
-        }).catch(function () {
-          fillSelect(pfCity, [], 'id', 'تعذّر تحميل المدن', '');
-          fillSelect(pfArea, [], 'id', 'اختر المنطقة', '');
-        });
-      }
-      pfCity.addEventListener('change', function () {
-        if (!pfCity.value) { fillSelect(pfArea, [], 'id', 'اختر المنطقة أولاً', ''); return; }
-        loadAreas(pfCity.value).then(function (areas) {
-          fillSelect(pfArea, areas, 'id', 'اختر المنطقة', '');
-        }).catch(function () {
-          fillSelect(pfArea, [], 'id', 'تعذّر تحميل المناطق', '');
-        });
-      });
-
-      function openAuth(mode) {
-        if (authToken) {
-          authGuest.hidden = true;
-          authProfileEl.hidden = false;
-          authTitle.textContent = 'حسابي — المدينة والمنطقة';
-          fillProfileForm();
-        } else {
-          authGuest.hidden = false;
-          authProfileEl.hidden = true;
-          setAuthMode(mode === 'register' ? 'register' : 'login');
-        }
-        authModal.hidden = false;
-        document.body.style.overflow = 'hidden';
-        var first = authToken ? pfCity : authEmail;
-        if (first) first.focus();
-      }
-      function closeAuth() {
-        if (authModal.hidden) return;
-        authModal.hidden = true;
-        document.body.style.overflow = '';
-      }
-      document.getElementById('authClose').addEventListener('click', closeAuth);
-      authModal.addEventListener('click', function (e) { if (e.target === authModal) closeAuth(); });
-
-      function afterAuth() {
-        closeAuth();
-        loadProfile().then(function () { refreshServerAds(); });
-      }
-      authForm.addEventListener('submit', function (e) {
-        e.preventDefault();
-        if (authBusy) return;
-        var email = authEmail.value.trim();
-        var pass = authPass.value;
-        if (!email) { showAuthErr('اكتب البريد الإلكتروني'); authEmail.focus(); return; }
-        if (pass.length < 8) { showAuthErr('كلمة المرور يجب أن تكون 8 أحرف على الأقل'); authPass.focus(); return; }
-        if (authMode === 'register' && (!authCity.value || !authArea.value)) {
-          showAuthErr('اختر المدينة والمنطقة لإتمام إنشاء الحساب');
-          return;
-        }
-        showAuthErr('');
-        authBusy = true;
-        authSubmit.disabled = true;
-        if (authMode === 'register') {
-          var cityOpt = authCity.options[authCity.selectedIndex];
-          var areaOpt = authArea.options[authArea.selectedIndex];
-          var regCityId = Number(authCity.value);
-          var regAreaId = Number(authArea.value);
-          var regCityName = cityOpt ? cityOpt.textContent : '';
-          var regAreaName = areaOpt ? areaOpt.textContent : '';
-          api('/api/auth/register', { method: 'POST', body: {
-            email: email, password: pass,
-            city_id: regCityId, area_id: regAreaId,
-            city: regCityName, area: regAreaName
-          }}).then(function (data) {
-            authBusy = false; authSubmit.disabled = false;
-            var token = data && (data.token || data.jwt || (data.data && data.data.token));
-            var user = (data && (data.user || (data.data && data.data.user))) || null;
-            if (!token) { showAuthErr(''); setAuthMode('login'); showToast('تم إنشاء الحساب، سجّل الدخول الآن'); return; }
-            if (!user) user = { email: email };
-            user.email = user.email || email;
-            saveSession(token, user);
-            applyProfile(user);
-            myCityId = regCityId; myAreaId = regAreaId;
-            myCityName = regCityName; myAreaName = regAreaName;
-            showToast('تم إنشاء الحساب وتسجيل الدخول');
-            afterAuth();
-          }).catch(function (err) {
-            authBusy = false; authSubmit.disabled = false;
-            showAuthErr(friendlyErr(err, 'register'));
-          });
-        } else {
-          api('/api/auth/login', { method: 'POST', body: { email: email, password: pass } }).then(function (data) {
-            authBusy = false; authSubmit.disabled = false;
-            var token = data && (data.token || data.jwt || (data.data && data.data.token));
-            var user = (data && (data.user || (data.data && data.data.user))) || null;
-            if (!token) { showAuthErr('بيانات الدخول غير صحيحة'); return; }
-            if (!user) user = { email: email };
-            user.email = user.email || email;
-            saveSession(token, user);
-            applyProfile(user);
-            showToast('تم تسجيل الدخول');
-            afterAuth();
-          }).catch(function (err) {
-            authBusy = false; authSubmit.disabled = false;
-            showAuthErr(friendlyErr(err, 'login'));
-          });
-        }
-      });
-      document.getElementById('profileForm').addEventListener('submit', function (e) {
-        e.preventDefault();
-        var cityOpt = pfCity.options[pfCity.selectedIndex];
-        var areaOpt = pfArea.options[pfArea.selectedIndex];
-        if (!pfCity.value || !pfArea.value) { showPfErr('اختر المدينة والمنطقة'); return; }
-        showPfErr('');
-        var newCityId = Number(pfCity.value);
-        var newAreaId = Number(pfArea.value);
-        var newCityName = cityOpt ? cityOpt.textContent : '';
-        var newAreaName = areaOpt ? areaOpt.textContent : '';
-        api('/api/profile', { method: 'PUT', auth: true, body: {
-          city_id: newCityId, area_id: newAreaId,
-          city: newCityName, area: newAreaName
-        }}).then(function (data) {
-          applyProfile(data);
-          myCityId = newCityId; myAreaId = newAreaId;
-          myCityName = newCityName; myAreaName = newAreaName;
-          if (authUser) {
-            authUser.city_id = myCityId; authUser.area_id = myAreaId;
-            authUser.city_name = myCityName; authUser.area_name = myAreaName;
-            try { localStorage.setItem(USER_KEY, JSON.stringify(authUser)); } catch (e2) {}
-          }
-          showToast('تم حفظ المدينة والمنطقة');
-          closeAuth();
-          refreshServerAds();
-        }).catch(function (err) { showPfErr(friendlyErr(err, 'profile')); });
-      });
-
-      // Account bootstrap: reflect any saved session in the header,
-      // load the saved city/area, then fetch the server ads (the local
-      // ads stay on screen until — and unless — the server answers
-      // with a non-empty list).
-      function initAuth() {
-        syncAuthHeader();
-        if (authToken) loadProfile().then(function () { refreshServerAds(); });
-        else refreshServerAds();
-      }
-
       function tagsHtml(c) {
         var tags = '<span class="tag">' + catIcon(c.category) + esc(c.category) + '</span>';
+        if (c.manual) tags += '<span class="tag">يدوي</span>';
         if (c.condition) tags += '<span class="tag cond">' + esc(c.condition) + '</span>';
         if (!c.described_from_text) {
           if (c.described_from_image_text) tags += '<span class="tag photo">وصف من نص الصورة</span>';
@@ -1755,7 +1355,7 @@
         var qWords = norm(state.q).split(' ').filter(function (w) { return w !== ''; });
         var list = CARDS.filter(function (c) {
           var ts = Date.parse(c.created);
-          if (!isNaN(ts) && Date.now() - ts > MAX_AGE_MS) return false;
+          if (!c.manual && !isNaN(ts) && Date.now() - ts > MAX_AGE_MS) return false;
           if (cutoff && ts < cutoff) return false;
           if (state.cat && c.category !== state.cat) return false;
           if (state.cond === '__none__' ? c.condition !== '' : (state.cond && c.condition !== state.cond)) return false;
@@ -1772,7 +1372,8 @@
         });
         if (state.sort === 'group') {
           list.sort(function (a, b) {
-            var g = a.links[0].group.localeCompare(b.links[0].group, 'ar');
+            var ag = (a.links[0] || {}).group || '', bg = (b.links[0] || {}).group || '';
+            var g = ag.localeCompare(bg, 'ar');
             return g !== 0 ? g : Date.parse(b.created) - Date.parse(a.created);
           });
         } else {
@@ -1797,21 +1398,26 @@
         var adSlot = 0;
         list.forEach(function (c, idx) {
           var ts = Date.parse(c.created);
-          var first = c.links[0];
+          var first = c.links[0] || { group: 'منشور يدوي', url: '' };
           var tags = tagsHtml(c);
           var also = alsoHtml(c);
           var img = '';
           if (c.media_url) {
             img = '<img class="card-img" src="' + esc(c.media_url) + '" alt="صورة المنشور: ' + esc(c.summary) + '" loading="lazy" decoding="async" onerror="this.style.display=\'none\'" />';
           }
+          var vid = '';
+          if (c.video_url) {
+            vid = '<video class="card-img" src="' + esc(c.video_url) + '" controls preload="none" playsinline></video>';
+          }
+          var openBtn = first.url ? '<a class="open-btn" href="' + esc(first.url) + '" target="_blank" rel="noopener noreferrer">فتح المنشور على فيسبوك ' + extSvg + '</a>' : '';
           var favBtn = '<button type="button" class="icon-btn fav-btn" data-favbtn="' + c.id + '" aria-pressed="' + (favs[c.id] ? 'true' : 'false') + '" aria-label="حفظ البطاقة في المفضلة">' + starSvg + '</button>';
           var shareBtn = '<button type="button" class="icon-btn" data-sharebtn="' + c.id + '" aria-label="نسخ رابط المنشور">' + shareSvg + '</button>';
           parts.push('<article class="card" data-id="' + c.id + '" tabindex="0" aria-label="معاينة المنشور: ' + esc(c.summary) + '">' +
             '<div class="card-top"><div class="tags">' + tags + '</div><div class="card-actions">' + favBtn + shareBtn + '</div></div>' +
             '<h2 class="summary">' + esc(c.summary) + '</h2>' +
-            img +
+            img + vid +
             '<p class="meta">' + pinSvg + '<span class="group">' + esc(first.group) + '</span> · ' + timeAgo(ts) + '</p>' +
-            '<a class="open-btn" href="' + esc(first.url) + '" target="_blank" rel="noopener noreferrer">فتح المنشور على فيسبوك ' + extSvg + '</a>' +
+            openBtn +
             also +
             '</article>');
           if ((idx + 1) % 10 === 0 && idx !== list.length - 1) { parts.push(adCardHtml(adSlot)); adSlot++; }
@@ -1830,6 +1436,7 @@
       var pvSummary = document.getElementById('pvSummary');
       var pvImgWrap = document.getElementById('pvImgWrap');
       var pvImg = document.getElementById('pvImg');
+      var pvVideo = document.getElementById('pvVideo');
       var pvMeta = document.getElementById('pvMeta');
       var pvAlso = document.getElementById('pvAlso');
       var pvOpen = document.getElementById('pvOpen');
@@ -1840,16 +1447,32 @@
       var pvClose = document.getElementById('pvClose');
       var lastFocus = null;
 
+      function cardUrl(c) {
+        var l = (c.links && c.links[0]) || {};
+        return l.url || window.location.href;
+      }
       function openPreview(c) {
         var ts = Date.parse(c.created);
-        var first = c.links[0];
+        var first = c.links[0] || { group: 'منشور يدوي', url: '' };
         pvTags.innerHTML = tagsHtml(c);
         pvSummary.textContent = c.summary;
-        if (c.media_url) {
+        if (c.video_url) {
+          pvVideo.src = c.video_url;
+          pvVideo.hidden = false;
+          pvImg.removeAttribute('src');
+          pvImg.alt = '';
+          pvImg.hidden = true;
+          pvImgWrap.hidden = false;
+        } else if (c.media_url) {
+          pvVideo.removeAttribute('src');
+          pvVideo.hidden = true;
+          pvImg.hidden = false;
           pvImg.src = c.media_url;
           pvImg.alt = 'صورة المنشور: ' + c.summary;
           pvImgWrap.hidden = false;
         } else {
+          pvVideo.removeAttribute('src');
+          pvVideo.hidden = true;
           pvImg.removeAttribute('src');
           pvImg.alt = '';
           pvImgWrap.hidden = true;
@@ -1860,7 +1483,8 @@
         var also = alsoHtml(c);
         pvAlso.innerHTML = also;
         pvAlso.hidden = also === '';
-        pvOpen.href = first.url;
+        pvOpen.href = first.url || '#';
+        pvOpen.style.display = first.url ? '' : 'none';
         pvCard = c;
         syncPvFav();
         lastFocus = document.activeElement;
@@ -1870,6 +1494,7 @@
       }
 
       function closePreview() {
+        if (pvVideo) { try { pvVideo.pause(); } catch (e) {} }
         pv.hidden = true;
         document.body.style.overflow = '';
         if (lastFocus && lastFocus.focus) lastFocus.focus();
@@ -1882,14 +1507,14 @@
         pvFavLabel.textContent = on ? 'محفوظة في المفضلة' : 'حفظ في المفضلة';
       }
       pvFav.addEventListener('click', function () { if (pvCard) toggleFav(pvCard.id); });
-      pvShare.addEventListener('click', function () { if (pvCard) copyLink(pvCard.links[0].url); });
+      pvShare.addEventListener('click', function () { if (pvCard) copyLink(cardUrl(pvCard)); });
       pvOpen.addEventListener('click', function () { markOpened(pvCard); });
 
       grid.addEventListener('click', function (e) {
         var fb = e.target.closest('[data-favbtn]');
         if (fb) { toggleFav(fb.dataset.favbtn); return; }
         var sb = e.target.closest('[data-sharebtn]');
-        if (sb) { var sc = byId[sb.dataset.sharebtn]; if (sc) copyLink(sc.links[0].url); return; }
+        if (sb) { var sc = byId[sb.dataset.sharebtn]; if (sc) copyLink(cardUrl(sc)); return; }
         if (e.target.closest('a')) {
           var linkCard = e.target.closest('.card');
           if (linkCard) markOpened(byId[linkCard.dataset.id]);
@@ -1912,8 +1537,7 @@
       document.getElementById('pvBack').addEventListener('click', closePreview);
       document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
-        if (!authModal.hidden) closeAuth();
-        else if (!pv.hidden) closePreview();
+        if (!pv.hidden) closePreview();
         else closeSheet();
       });
 
@@ -1949,7 +1573,7 @@
       syncFavToggle();
       renderBanner();
       render();
-      initAuth();
+      refreshServerAds();
       }
 
       // Bootstrap: ask the server for the cards first. A successful

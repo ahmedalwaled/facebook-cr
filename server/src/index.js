@@ -13,6 +13,7 @@ const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const multer = require('multer');
 const { Pool } = require('pg');
 
 const app = express();
@@ -133,29 +134,47 @@ function requireManager(req, res, next) {
   return next();
 }
 
+// Publishers (manual posts) plus managers and admins. A publisher sees
+// only the manual-post form in /admin and cannot manage ads or users.
+function requirePublisher(req, res, next) {
+  if (!req.user || !['publisher', 'manager', 'admin'].includes(userRole(req.user))) {
+    return res.status(403).json({ error: 'publisher_only' });
+  }
+  return next();
+}
+
+// Manual-post uploads (photos/videos attached by publishers in /admin).
+// Files live on the app container's disk under server/uploads and are
+// served at /uploads; a redeploy wipes them, while the post text stays
+// in the database. A persistent volume is needed for permanent media.
+const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const UPLOAD_URL_PREFIX = '/facebook-search';
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+    filename: (_req, file, cb) => {
+      cb(null, crypto.randomUUID() + path.extname(file.originalname || '').toLowerCase());
+    },
+  }),
+  limits: { fileSize: 100 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok = /^(image\/(jpeg|png|webp|gif)|video\/(mp4|webm|quicktime))$/.test(
+      file.mimetype || '',
+    );
+    cb(ok ? null : new Error('unsupported_media_type'), ok);
+  },
+});
+// Rows the hourly collector sync must never delete: manual posts, marked
+// by this group_id (the collector only ever writes Facebook group ids).
+const MANUAL_GROUP_ID = 'manual';
+
 app.get('/health', (_req, res) => res.json({ ok: true, stage: 2, wired: true }));
 
 // ---------------------------------------------------------------------------
-// Auth — STAGE 2 (not wired into the Stage 1 web app)
+// Auth — login only. There is no public registration: the public page has
+// no accounts, and admins create accounts (with a role) from /admin.
 // ---------------------------------------------------------------------------
-app.post('/api/auth/register', async (req, res) => {
-  const { email, password, city, area } = req.body || {};
-  if (!email || !password || String(password).length < 8) {
-    return res.status(400).json({ error: 'email_and_password_required' });
-  }
-  try {
-    const passwordHash = await bcrypt.hash(String(password), 12);
-    const { rows } = await pool.query(
-      'INSERT INTO users (email, password_hash, city, area) VALUES ($1, $2, $3, $4) RETURNING id, email, city, area, role, is_admin',
-      [String(email).toLowerCase(), passwordHash, city || null, area || null],
-    );
-    return res.status(201).json({ user: rows[0], token: signToken(rows[0]) });
-  } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ error: 'email_taken' });
-    return sendDbOrServerError(res, err);
-  }
-});
-
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'invalid_credentials' });
@@ -341,8 +360,35 @@ app.delete('/api/ads/:id', requireAuth, requireManager, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Admin: user list and role assignment (admin only). Roles: user, manager,
-// admin. A manager may manage ads; only an admin may manage users/roles.
+// Admin: user creation, user list and role assignment (admin only).
+// Roles: user, manager, admin, publisher. A manager may manage ads; a
+// publisher may only submit manual posts; only an admin may manage
+// users/roles. Accounts are created here — never by public registration.
+// ---------------------------------------------------------------------------
+app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
+  const { email, password, role } = req.body || {};
+  if (!email || !password || String(password).length < 8) {
+    return res.status(400).json({ error: 'email_and_password_required' });
+  }
+  if (!['user', 'manager', 'admin', 'publisher'].includes(role)) {
+    return res.status(400).json({ error: 'invalid_role' });
+  }
+  try {
+    const passwordHash = await bcrypt.hash(String(password), 12);
+    const { rows } = await pool.query(
+      'INSERT INTO users (email, password_hash, role, is_admin) VALUES ($1, $2, $3, ($3 = $4)) RETURNING id, email, city, area, role, is_admin, created_at',
+      [String(email).toLowerCase(), passwordHash, role, 'admin'],
+    );
+    return res.status(201).json({ user: rows[0] });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'email_taken' });
+    // 23514: the role CHECK constraint still predates the publisher role —
+    // run the migration-posts-manual migration, then retry.
+    if (err.code === '23514') return res.status(400).json({ error: 'invalid_role' });
+    return sendDbOrServerError(res, err);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Posts — the public app reads its cards from the database (Stage 3).
 // GET /api/posts is a public read, newest-first. POST /api/posts/sync
@@ -386,20 +432,27 @@ app.get('/api/posts', async (_req, res) => {
     const baseCols = `post_id, group_id, group_name, summary, text, category,
               condition, price_text, image_url, post_url, photo_only, city,
               posted_at`;
+    const orderBy = 'ORDER BY posted_at DESC NULLS LAST, post_id DESC';
     let rows;
     try {
-      // The links column is optional: it exists only after the
-      // migration-posts-links migration runs. Without it, fall back to the
-      // single post_url link so a redeploy can never break this read.
+      // The video_url and links columns are optional: each exists only
+      // after its migration runs. Fall back stepwise so a redeploy can
+      // never break this read.
       ({ rows } = await pool.query(
-        `SELECT ${baseCols}, links FROM app_posts ORDER BY posted_at DESC NULLS LAST, post_id DESC`,
+        `SELECT ${baseCols}, video_url, links FROM app_posts ${orderBy}`,
       ));
     } catch (err) {
       if (err.code !== '42703') throw err;
-      ({ rows } = await pool.query(
-        `SELECT ${baseCols} FROM app_posts ORDER BY posted_at DESC NULLS LAST, post_id DESC`,
-      ));
-      rows.forEach((r) => { r.links = null; });
+      try {
+        ({ rows } = await pool.query(
+          `SELECT ${baseCols}, links FROM app_posts ${orderBy}`,
+        ));
+      } catch (err2) {
+        if (err2.code !== '42703') throw err2;
+        ({ rows } = await pool.query(`SELECT ${baseCols} FROM app_posts ${orderBy}`));
+        rows.forEach((r) => { r.links = null; });
+      }
+      rows.forEach((r) => { r.video_url = null; });
     }
     const cards = rows.map((r) => {
       const storedLinks = Array.isArray(r.links)
@@ -415,6 +468,8 @@ app.get('/api/posts', async (_req, res) => {
         created: r.posted_at ? new Date(r.posted_at).toISOString() : null,
         city: r.city,
         media_url: r.image_url,
+        video_url: r.video_url || null,
+        manual: r.group_id === MANUAL_GROUP_ID,
         links: storedLinks.length
           ? storedLinks
           : (r.post_url ? [{ group: r.group_name, url: r.post_url }] : []),
@@ -424,6 +479,63 @@ app.get('/api/posts', async (_req, res) => {
   } catch (err) {
     return sendDbOrServerError(res, err);
   }
+});
+
+// Manual posts (Stage 3b): a publisher, manager or admin submits a post
+// from /admin (text, optional photo, optional video). It is inserted
+// directly into app_posts, so it appears on the public page immediately,
+// and the hourly collector sync preserves it (group_id 'manual') instead
+// of replacing it. Manual posts never expire with the 7-day prune, and
+// the public page exempts them from the 72-hour hide.
+app.post('/api/posts/manual', requireAuth, requirePublisher, (req, res) => {
+  upload.fields([
+    { name: 'photo', maxCount: 1 },
+    { name: 'video', maxCount: 1 },
+  ])(req, res, async (err) => {
+    if (err) {
+      return res.status(400).json({
+        error: err.code === 'LIMIT_FILE_SIZE' ? 'file_too_large' : 'unsupported_media_type',
+      });
+    }
+    const text = String((req.body && req.body.text) || '').trim();
+    const photo = req.files && req.files.photo && req.files.photo[0];
+    const video = req.files && req.files.video && req.files.video[0];
+    if (!text && !photo && !video) {
+      return res.status(400).json({ error: 'post_content_required' });
+    }
+    const postId = `manual-${crypto.randomUUID()}`;
+    const summary = text ? text.slice(0, 120) : (photo ? 'منشور بصورة' : 'منشور بفيديو');
+    const photoOnly = !text && !video;
+    const imageUrl = photo ? `${UPLOAD_URL_PREFIX}/uploads/${photo.filename}` : null;
+    const videoUrl = video ? `${UPLOAD_URL_PREFIX}/uploads/${video.filename}` : null;
+    try {
+      // video_url exists only after the migration-posts-manual migration;
+      // fall back without it so the endpoint never breaks on an
+      // unmigrated database.
+      let row;
+      try {
+        ({ rows: [row] } = await pool.query(
+          `INSERT INTO app_posts (post_id, group_id, group_name, summary, text, category, condition, price_text, image_url, video_url, post_url, photo_only, city, posted_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+           RETURNING post_id, summary`,
+          [postId, MANUAL_GROUP_ID, 'منشور يدوي', summary, text || null, 'منشور', '',
+            null, imageUrl, videoUrl, null, photoOnly, 'حلب'],
+        ));
+      } catch (e2) {
+        if (e2.code !== '42703') throw e2;
+        ({ rows: [row] } = await pool.query(
+          `INSERT INTO app_posts (post_id, group_id, group_name, summary, text, category, condition, price_text, image_url, post_url, photo_only, city, posted_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+           RETURNING post_id, summary`,
+          [postId, MANUAL_GROUP_ID, 'منشور يدوي', summary, text || null, 'منشور', '',
+            null, imageUrl, null, photoOnly, 'حلب'],
+        ));
+      }
+      return res.status(201).json({ post: { id: row.post_id, summary: row.summary } });
+    } catch (err2) {
+      return sendDbOrServerError(res, err2);
+    }
+  });
 });
 
 app.post('/api/posts/sync', async (req, res) => {
@@ -443,7 +555,9 @@ app.post('/api/posts/sync', async (req, res) => {
   // break publishing.
   async function insertAll(includeLinks) {
     await client.query('BEGIN');
-    await client.query('DELETE FROM app_posts');
+    // Manual posts (group_id 'manual') are owned by publishers, not the
+    // collector: the sync replaces only the collector's rows, never them.
+    await client.query(`DELETE FROM app_posts WHERE group_id IS DISTINCT FROM $1`, [MANUAL_GROUP_ID]);
     for (const c of cards) {
       const r = cardToRow(c);
       if (!r.post_id || !r.posted_at || Number.isNaN(r.posted_at.getTime())) continue;
@@ -463,8 +577,9 @@ app.post('/api/posts/sync', async (req, res) => {
         vals,
       );
     }
-    // Pruning parity with the collector file: keep 7 days.
-    await client.query(`DELETE FROM app_posts WHERE posted_at < now() - interval '7 days'`);
+    // Pruning parity with the collector file: keep 7 days, except manual
+    // posts, which never expire with the collector's pruning.
+    await client.query(`DELETE FROM app_posts WHERE posted_at < now() - interval '7 days' AND group_id IS DISTINCT FROM $1`, [MANUAL_GROUP_ID]);
     await client.query('COMMIT');
   }
   try {
@@ -500,7 +615,7 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => {
 
 app.put('/api/admin/users/:id/role', requireAuth, requireAdmin, async (req, res) => {
   const { role } = req.body || {};
-  if (!['user', 'manager', 'admin'].includes(role)) {
+  if (!['user', 'manager', 'admin', 'publisher'].includes(role)) {
     return res.status(400).json({ error: 'invalid_role' });
   }
   if (String(req.params.id) === String(req.user.sub)) {
@@ -514,6 +629,7 @@ app.put('/api/admin/users/:id/role', requireAuth, requireAdmin, async (req, res)
     if (!rows[0]) return res.status(404).json({ error: 'not_found' });
     return res.json({ user: rows[0] });
   } catch (err) {
+    if (err.code === '23514') return res.status(400).json({ error: 'invalid_role' });
     return sendDbOrServerError(res, err);
   }
 });
@@ -525,6 +641,7 @@ app.put('/api/admin/users/:id/role', requireAuth, requireAdmin, async (req, res)
 // ---------------------------------------------------------------------------
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 app.use(express.static(PUBLIC_DIR, { index: false }));
+app.use('/uploads', express.static(UPLOAD_DIR));
 app.get('/', (_req, res, next) => {
   const file = path.join(PUBLIC_DIR, 'index.html');
   if (fs.existsSync(file)) return res.sendFile(file);

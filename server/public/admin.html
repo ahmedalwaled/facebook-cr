@@ -53,7 +53,7 @@ th{color:var(--muted);font-weight:700}
 
   <section class="card" id="loginCard">
     <h2>تسجيل الدخول</h2>
-    <p class="muted">هذه اللوحة للمديرين والمسؤولين فقط. سجّل الدخول بحسابك المسجّل في التطبيق.</p>
+    <p class="muted">هذه اللوحة للإدارة فقط: المسؤولون والمديرون والناشرون. سجّل الدخول بالبريد وكلمة المرور اللذين أنشأهما لك المسؤول.</p>
     <form id="loginForm">
       <label for="email">البريد الإلكتروني</label>
       <input id="email" type="email" required dir="ltr">
@@ -61,13 +61,14 @@ th{color:var(--muted);font-weight:700}
       <input id="password" type="password" required>
       <button type="submit">دخول</button>
     </form>
-    <p class="muted">ليس لديك حساب؟ أنشئ حساباً من واجهة التطبيق أولاً، ثم اطلب من المسؤول تعيين دورك.</p>
+    <p class="muted">لا يوجد تسجيل من الصفحة الرئيسية. الحسابات ينشئها المسؤول فقط من تبويب «المستخدمون والزوار».</p>
   </section>
 
   <div id="panel" class="hidden">
     <div class="tabs">
       <button type="button" id="tabAds" class="on">الإعلانات</button>
-      <button type="button" id="tabUsers">المستخدمون والأدوار</button>
+      <button type="button" id="tabUsers">المستخدمون والزوار</button>
+      <button type="button" id="tabManual">إدخال منشور يدوياً</button>
     </div>
 
     <section class="card" id="adsSection">
@@ -105,9 +106,42 @@ th{color:var(--muted);font-weight:700}
     </section>
 
     <section class="card hidden" id="usersSection">
-      <h2>المستخدمون والأدوار</h2>
-      <p class="muted">الأدوار: مستخدم (يتصفح فقط)، مدير (يدير الإعلانات)، مسؤول (يدير الإعلانات والمستخدمين والأدوار). لا يمكنك تغيير دورك بنفسك.</p>
+      <h2>المستخدمون والزوار</h2>
+      <p class="muted">الأدوار: مستخدم (يتصفح فقط)، ناشر (يدخل المنشورات يدوياً فقط ولا يرى غير فورم النشر)، مدير (يدير الإعلانات)، مسؤول (يدير الإعلانات والمستخدمين والأدوار). لا يمكنك تغيير دورك بنفسك.</p>
+      <h2 style="margin-top:4px">إضافة مستخدم جديد</h2>
+      <form id="addUserForm">
+        <label for="newEmail">البريد الإلكتروني</label>
+        <input id="newEmail" type="email" required dir="ltr">
+        <label for="newPassword">كلمة المرور (8 أحرف على الأقل)</label>
+        <input id="newPassword" type="password" required minlength="8">
+        <label for="newRole">الصلاحية (الدور)</label>
+        <select id="newRole">
+          <option value="publisher">ناشر — إدخال المنشورات فقط</option>
+          <option value="manager">مدير — إدارة الإعلانات</option>
+          <option value="admin">مسؤول — كل شيء</option>
+          <option value="user">مستخدم — تصفح فقط</option>
+        </select>
+        <div class="row" style="margin-top:10px"><button type="submit">إنشاء الحساب</button></div>
+      </form>
+      <h2 style="margin-top:22px">الحسابات الحالية</h2>
       <div id="usersList"><p class="muted">جارٍ التحميل…</p></div>
+    </section>
+
+    <section class="card hidden" id="manualSection">
+      <h2>إدخال منشور يدوياً</h2>
+      <p class="muted">المنشور يظهر مباشرة في الصفحة الرئيسية بعد الرفع. اكتب النص وأرفق صورة أو فيديو إن وُجدا؛ واحد منها على الأقل مطلوب.</p>
+      <form id="manualForm">
+        <label for="postText">نص المنشور</label>
+        <textarea id="postText" rows="4"></textarea>
+        <label for="postPhoto">صورة المنشور (اختياري)</label>
+        <input id="postPhoto" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+        <label for="postVideo">فيديو المنشور (اختياري)</label>
+        <input id="postVideo" type="file" accept="video/mp4,video/webm,video/quicktime">
+        <div class="row" style="margin-top:10px">
+          <button type="submit" id="manualSubmit">رفع المنشور</button>
+          <a id="viewMainPage" href="#" target="_blank" rel="noopener" class="muted" style="align-self:center">فتح الصفحة الرئيسية</a>
+        </div>
+      </form>
     </section>
   </div>
 </main>
@@ -137,12 +171,19 @@ function errText(e) {
   if (code === 'unauthorized') return 'انتهت الجلسة، سجّل الدخول مجدداً.';
   if (code === 'admin_only') return 'هذه العملية للمسؤولين فقط.';
   if (code === 'manager_only') return 'هذه العملية للمديرين والمسؤولين فقط.';
+  if (code === 'publisher_only') return 'هذه العملية للناشرين والمديرين والمسؤولين فقط.';
   if (code === 'cannot_change_own_role') return 'لا يمكنك تغيير دورك بنفسك.';
+  if (code === 'email_taken') return 'هذا البريد الإلكتروني مستخدم من قبل.';
+  if (code === 'email_and_password_required') return 'اكتب البريد وكلمة مرور من 8 أحرف على الأقل.';
+  if (code === 'invalid_role') return 'الدور غير صالح، أو لم يُنفَّذ تحديث قاعدة البيانات (migration-posts-manual) بعد.';
+  if (code === 'post_content_required') return 'اكتب نصاً أو أرفق صورة أو فيديو.';
+  if (code === 'unsupported_media_type') return 'نوع الملف غير مدعوم (صور: JPG/PNG/WebP/GIF، فيديو: MP4/WebM/MOV).';
+  if (code === 'file_too_large') return 'الملف أكبر من الحد المسموح (100 ميغابايت).';
   if (code === 'service_unavailable') return 'الخادم غير متاح حالياً، حاول لاحقاً.';
   return 'حدث خطأ، حاول مجدداً.';
 }
 var currentUser = null, citiesCache = [], areasCache = {};
-function roleLabel(r) { return r === 'admin' ? 'مسؤول' : r === 'manager' ? 'مدير' : 'مستخدم'; }
+function roleLabel(r) { return r === 'admin' ? 'مسؤول' : r === 'manager' ? 'مدير' : r === 'publisher' ? 'ناشر' : 'مستخدم'; }
 
 document.getElementById('loginForm').addEventListener('submit', function (ev) {
   ev.preventDefault(); hideMsg();
@@ -172,18 +213,23 @@ function loadMe() {
   return api('/api/profile').then(function (d) {
     currentUser = d.user;
     var role = currentUser.role || (currentUser.is_admin ? 'admin' : 'user');
-    if (role !== 'admin' && role !== 'manager') {
+    if (role !== 'admin' && role !== 'manager' && role !== 'publisher') {
       showLogin();
-      showErr('حسابك مسجّل بدور «مستخدم». اطلب من المسؤول تعيينك مديراً أو مسؤولاً لاستخدام هذه اللوحة.');
+      showErr('حسابك مسجّل بدور «مستخدم». اطلب من المسؤول تعيينك ناشراً أو مديراً أو مسؤولاً لاستخدام هذه اللوحة.');
       return;
     }
     document.getElementById('loginCard').classList.add('hidden');
     document.getElementById('panel').classList.remove('hidden');
     document.getElementById('logoutBtn').classList.remove('hidden');
     document.getElementById('whoEmail').textContent = currentUser.email + ' (' + roleLabel(role) + ')';
-    document.getElementById('tabUsers').style.display = role === 'admin' ? '' : 'none';
-    loadCities(); loadAds();
-    if (role === 'admin') loadUsers();
+    var isAdmin = role === 'admin', isPublisher = role === 'publisher';
+    document.getElementById('tabUsers').style.display = isAdmin ? '' : 'none';
+    document.getElementById('tabAds').style.display = isPublisher ? 'none' : '';
+    document.getElementById('tabManual').style.display = '';
+    document.getElementById('viewMainPage').href = BASE + '/';
+    if (isPublisher) { showTab('manual'); }
+    else { showTab('ads'); loadCities(); loadAds(); }
+    if (isAdmin) loadUsers();
   }).catch(function (e) {
     localStorage.removeItem('aleppoSearchToken');
     showLogin(); showErr(errText(e));
@@ -320,6 +366,7 @@ function loadUsers() {
       h += '<tr><td dir="ltr">' + esc(u.email) + '</td><td>' + esc(u.city || '—') + ' / ' + esc(u.area || '—') + '</td>'
         + '<td><select data-role-for="' + u.id + '"' + (self ? ' disabled' : '') + '>'
         + '<option value="user"' + (role === 'user' ? ' selected' : '') + '>مستخدم</option>'
+        + '<option value="publisher"' + (role === 'publisher' ? ' selected' : '') + '>ناشر</option>'
         + '<option value="manager"' + (role === 'manager' ? ' selected' : '') + '>مدير</option>'
         + '<option value="admin"' + (role === 'admin' ? ' selected' : '') + '>مسؤول</option></select></td>'
         + '<td>' + (self ? '<span class="muted">حسابك</span>' : '<button type="button" data-save-role="' + u.id + '">حفظ الدور</button>') + '</td></tr>';
@@ -336,16 +383,46 @@ function loadUsers() {
     });
   }).catch(function (e) { list.innerHTML = '<p class="muted">' + errText(e) + '</p>'; });
 }
-document.getElementById('tabAds').addEventListener('click', function () {
-  this.classList.add('on'); document.getElementById('tabUsers').classList.remove('on');
-  document.getElementById('adsSection').classList.remove('hidden');
-  document.getElementById('usersSection').classList.add('hidden');
+function showTab(name) {
+  var tabs = { ads: ['tabAds', 'adsSection'], users: ['tabUsers', 'usersSection'], manual: ['tabManual', 'manualSection'] };
+  Object.keys(tabs).forEach(function (k) {
+    document.getElementById(tabs[k][0]).classList.toggle('on', k === name);
+    document.getElementById(tabs[k][1]).classList.toggle('hidden', k !== name);
+  });
+  if (name === 'users') loadUsers();
+}
+document.getElementById('tabAds').addEventListener('click', function () { showTab('ads'); });
+document.getElementById('tabUsers').addEventListener('click', function () { showTab('users'); });
+document.getElementById('tabManual').addEventListener('click', function () { showTab('manual'); });
+document.getElementById('addUserForm').addEventListener('submit', function (ev) {
+  ev.preventDefault(); hideMsg();
+  var email = document.getElementById('newEmail').value.trim();
+  var password = document.getElementById('newPassword').value;
+  var role = document.getElementById('newRole').value;
+  api('/api/admin/users', { method: 'POST', body: JSON.stringify({ email: email, password: password, role: role }) })
+    .then(function () { showOk('أُنشئ الحساب.'); document.getElementById('addUserForm').reset(); loadUsers(); })
+    .catch(function (e) { showErr(errText(e)); });
 });
-document.getElementById('tabUsers').addEventListener('click', function () {
-  this.classList.add('on'); document.getElementById('tabAds').classList.remove('on');
-  document.getElementById('usersSection').classList.remove('hidden');
-  document.getElementById('adsSection').classList.add('hidden');
-  loadUsers();
+document.getElementById('manualForm').addEventListener('submit', function (ev) {
+  ev.preventDefault(); hideMsg();
+  var text = document.getElementById('postText').value.trim();
+  var photo = document.getElementById('postPhoto').files[0];
+  var video = document.getElementById('postVideo').files[0];
+  if (!text && !photo && !video) { showErr('اكتب نصاً أو أرفق صورة أو فيديو.'); return; }
+  var fd = new FormData();
+  fd.append('text', text);
+  if (photo) fd.append('photo', photo);
+  if (video) fd.append('video', video);
+  var btn = document.getElementById('manualSubmit');
+  btn.disabled = true;
+  fetch(BASE + '/api/posts/manual', { method: 'POST', headers: { 'Authorization': 'Bearer ' + localStorage.getItem('aleppoSearchToken') }, body: fd })
+    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { var e = new Error('http'); e.status = r.status; e.data = d; throw e; } return d; }); })
+    .then(function () {
+      showOk('نُشر المنشور ويظهر الآن في الصفحة الرئيسية.');
+      document.getElementById('manualForm').reset();
+    })
+    .catch(function (e) { showErr(errText(e)); })
+    .finally(function () { btn.disabled = false; });
 });
 if (localStorage.getItem('aleppoSearchToken')) { loadMe(); }
 </script>
