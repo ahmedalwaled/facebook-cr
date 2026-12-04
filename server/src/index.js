@@ -427,11 +427,41 @@ function cardToRow(c) {
   };
 }
 
+function removeUploadedFile(mediaUrl) {
+  const prefix = `${UPLOAD_URL_PREFIX}/uploads/`;
+  if (typeof mediaUrl !== 'string' || !mediaUrl.startsWith(prefix)) return;
+  const filename = path.basename(mediaUrl.slice(prefix.length));
+  if (!filename || filename === '.' || filename === '..') return;
+  fs.unlink(path.join(UPLOAD_DIR, filename), () => {});
+}
+
+// Auto-delete all posts (both manual and auto-fetched) older than 72 hours,
+// along with any locally uploaded media files attached to them.
+async function pruneExpiredPosts(db = pool) {
+  let rows;
+  try {
+    ({ rows } = await db.query(
+      `DELETE FROM app_posts WHERE posted_at < now() - interval '72 hours' RETURNING image_url, video_url`,
+    ));
+  } catch (err) {
+    if (err.code !== '42703') throw err;
+    ({ rows } = await db.query(
+      `DELETE FROM app_posts WHERE posted_at < now() - interval '72 hours' RETURNING image_url`,
+    ));
+  }
+  for (const row of rows) {
+    removeUploadedFile(row.image_url);
+    removeUploadedFile(row.video_url);
+  }
+  return rows.length;
+}
+
 app.get('/api/posts', async (_req, res) => {
   try {
     const baseCols = `post_id, group_id, group_name, summary, text, category,
               condition, price_text, image_url, post_url, photo_only, city,
               posted_at`;
+    const activeWhere = "WHERE posted_at IS NULL OR posted_at >= now() - interval '72 hours'";
     const orderBy = 'ORDER BY posted_at DESC NULLS LAST, post_id DESC';
     let rows;
     try {
@@ -439,17 +469,17 @@ app.get('/api/posts', async (_req, res) => {
       // after its migration runs. Fall back stepwise so a redeploy can
       // never break this read.
       ({ rows } = await pool.query(
-        `SELECT ${baseCols}, video_url, links FROM app_posts ${orderBy}`,
+        `SELECT ${baseCols}, video_url, links FROM app_posts ${activeWhere} ${orderBy}`,
       ));
     } catch (err) {
       if (err.code !== '42703') throw err;
       try {
         ({ rows } = await pool.query(
-          `SELECT ${baseCols}, links FROM app_posts ${orderBy}`,
+          `SELECT ${baseCols}, links FROM app_posts ${activeWhere} ${orderBy}`,
         ));
       } catch (err2) {
         if (err2.code !== '42703') throw err2;
-        ({ rows } = await pool.query(`SELECT ${baseCols} FROM app_posts ${orderBy}`));
+        ({ rows } = await pool.query(`SELECT ${baseCols} FROM app_posts ${activeWhere} ${orderBy}`));
         rows.forEach((r) => { r.links = null; });
       }
       rows.forEach((r) => { r.video_url = null; });
@@ -577,9 +607,8 @@ app.post('/api/posts/sync', async (req, res) => {
         vals,
       );
     }
-    // Pruning parity with the collector file: keep 7 days, except manual
-    // posts, which never expire with the collector's pruning.
-    await client.query(`DELETE FROM app_posts WHERE posted_at < now() - interval '7 days' AND group_id IS DISTINCT FROM $1`, [MANUAL_GROUP_ID]);
+    // Auto-delete all posts (manual and auto-fetched) older than 72 hours.
+    await pruneExpiredPosts(client);
     await client.query('COMMIT');
   }
   try {
@@ -669,4 +698,8 @@ const port = Number(process.env.PORT || 3000);
 app.listen(port, () => {
   // eslint-disable-next-line no-console
   console.log(`aleppo-search-api listening on :${port} (Stage 2 skeleton)`);
+  pruneExpiredPosts().catch(() => {});
+  setInterval(() => {
+    pruneExpiredPosts().catch(() => {});
+  }, 15 * 60 * 1000).unref();
 });

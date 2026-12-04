@@ -1355,7 +1355,7 @@
         var qWords = norm(state.q).split(' ').filter(function (w) { return w !== ''; });
         var list = CARDS.filter(function (c) {
           var ts = Date.parse(c.created);
-          if (!c.manual && !isNaN(ts) && Date.now() - ts > MAX_AGE_MS) return false;
+          if (!isNaN(ts) && Date.now() - ts > MAX_AGE_MS) return false;
           if (cutoff && ts < cutoff) return false;
           if (state.cat && c.category !== state.cat) return false;
           if (state.cond === '__none__' ? c.condition !== '' : (state.cond && c.condition !== state.cond)) return false;
