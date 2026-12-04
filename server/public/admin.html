@@ -40,6 +40,11 @@ th{color:var(--muted);font-weight:700}
 .actions{display:flex;gap:6px;flex-wrap:wrap}
 .actions button{padding:7px 11px;font-size:14px}
 .hidden{display:none!important}
+.stat{border:1px solid var(--border);border-radius:10px;padding:12px}
+.stat b{display:block;font-size:24px;line-height:1.2}
+.stat span{color:var(--muted);font-size:13px}
+.bar{height:8px;background:#E2E8F0;border-radius:999px;overflow:hidden;min-width:60px}
+.bar i{display:block;height:100%;background:var(--teal)}
 </style>
 </head>
 <body>
@@ -68,6 +73,7 @@ th{color:var(--muted);font-weight:700}
     <div class="tabs">
       <button type="button" id="tabAds" class="on">الإعلانات</button>
       <button type="button" id="tabUsers">المستخدمون والزوار</button>
+      <button type="button" id="tabStats">الزيارات</button>
       <button type="button" id="tabManual">إدخال منشور يدوياً</button>
     </div>
 
@@ -125,6 +131,18 @@ th{color:var(--muted);font-weight:700}
       </form>
       <h2 style="margin-top:22px">الحسابات الحالية</h2>
       <div id="usersList"><p class="muted">جارٍ التحميل…</p></div>
+    </section>
+
+    <section class="card hidden" id="statsSection">
+      <h2>الزيارات والتفاعل</h2>
+      <p class="muted">عداد زيارات الصفحة الرئيسية وتفاعل الزوار مع المنشورات. لا تُسجَّل أي بيانات شخصية: يُعرَف الزائر ببصمة مجهولة فقط، ولا تُحفَظ عناوين IP ولا أرقام هواتف ولا نصوص منشورات. قبل تنفيذ تحديث قاعدة البيانات (migration-visits) تظهر كل الأرقام صفراً.</p>
+      <div id="statsCards"><p class="muted">جارٍ التحميل…</p></div>
+      <h2 style="margin-top:22px">الزيارات اليومية — آخر 30 يوماً</h2>
+      <div id="statsDaily"><p class="muted">جارٍ التحميل…</p></div>
+      <h2 style="margin-top:22px">التفاعل</h2>
+      <div id="statsEvents"><p class="muted">جارٍ التحميل…</p></div>
+      <h2 style="margin-top:22px">أكثر المنشورات فتحاً</h2>
+      <div id="statsTop"><p class="muted">جارٍ التحميل…</p></div>
     </section>
 
     <section class="card hidden" id="manualSection">
@@ -224,6 +242,7 @@ function loadMe() {
     document.getElementById('whoEmail').textContent = currentUser.email + ' (' + roleLabel(role) + ')';
     var isAdmin = role === 'admin', isPublisher = role === 'publisher';
     document.getElementById('tabUsers').style.display = isAdmin ? '' : 'none';
+    document.getElementById('tabStats').style.display = isPublisher ? 'none' : '';
     document.getElementById('tabAds').style.display = isPublisher ? 'none' : '';
     document.getElementById('tabManual').style.display = '';
     document.getElementById('viewMainPage').href = BASE + '/';
@@ -383,16 +402,73 @@ function loadUsers() {
     });
   }).catch(function (e) { list.innerHTML = '<p class="muted">' + errText(e) + '</p>'; });
 }
+function loadStats() {
+  var cardsEl = document.getElementById('statsCards');
+  var dailyEl = document.getElementById('statsDaily');
+  var eventsEl = document.getElementById('statsEvents');
+  var topEl = document.getElementById('statsTop');
+  api('/api/admin/stats').then(function (d) {
+    var v = d.visits || {}, u = d.unique || {};
+    function statBox(num, label) {
+      return '<div class="stat"><b>' + num + '</b><span>' + label + '</span></div>';
+    }
+    cardsEl.innerHTML = '<div class="row">'
+      + statBox(v.today || 0, 'زيارة اليوم') + statBox(v.last7 || 0, 'زيارة آخر 7 أيام')
+      + statBox(v.last30 || 0, 'زيارة آخر 30 يوماً') + statBox(v.all || 0, 'كل الزيارات')
+      + statBox(u.today || 0, 'زائر مميز اليوم') + statBox(u.last7 || 0, 'زائر مميز آخر 7 أيام')
+      + statBox(u.last30 || 0, 'زائر مميز آخر 30 يوماً') + statBox(u.all || 0, 'كل الزوار المميزين')
+      + '</div>';
+    var byDay = {};
+    (d.daily || []).forEach(function (r) { byDay[r.day] = r; });
+    var max = 1;
+    (d.daily || []).forEach(function (r) { if (r.visits > max) max = r.visits; });
+    var rows = '';
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    for (var i = 29; i >= 0; i--) {
+      var t = new Date(today.getTime() - i * 86400000);
+      var key = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+      var r = byDay[key] || { visits: 0, uniques: 0 };
+      var pct = Math.round((r.visits / max) * 100);
+      rows += '<tr><td dir="ltr">' + key + '</td><td>' + r.visits + '</td><td>' + r.uniques + '</td>'
+        + '<td><div class="bar"><i style="width:' + pct + '%"></i></div></td></tr>';
+    }
+    dailyEl.innerHTML = '<table><tr><th>اليوم</th><th>الزيارات</th><th>الزوار المميزون</th><th>نسبة</th></tr>' + rows + '</table>';
+    var ev = d.events || {};
+    eventsEl.innerHTML = '<table><tr><th>التفاعل</th><th>العدد</th></tr>'
+      + '<tr><td>فتح المنشور الأصلي</td><td>' + (ev.open || 0) + '</td></tr>'
+      + '<tr><td>حفظ في المفضلة</td><td>' + (ev.favorite || 0) + '</td></tr>'
+      + '<tr><td>مشاركة (نسخ الرابط)</td><td>' + (ev.share || 0) + '</td></tr>'
+      + '<tr><td>عمليات بحث</td><td>' + (ev.search || 0) + '</td></tr></table>';
+    var top = d.topPosts || [];
+    if (!top.length) {
+      topEl.innerHTML = '<p class="muted">لا توجد فتحات مسجلة بعد.</p>';
+    } else {
+      var h = '<table><tr><th>المنشور</th><th>عدد الفتحات</th></tr>';
+      top.forEach(function (p) {
+        h += '<tr><td>' + esc(p.title || ('منشور ' + p.post_id)) + '</td><td>' + p.opens + '</td></tr>';
+      });
+      topEl.innerHTML = h + '</table>';
+    }
+  }).catch(function (e) {
+    var msg = errText(e);
+    cardsEl.innerHTML = '<p class="muted">' + msg + '</p>';
+    dailyEl.innerHTML = '<p class="muted">' + msg + '</p>';
+    eventsEl.innerHTML = '<p class="muted">' + msg + '</p>';
+    topEl.innerHTML = '<p class="muted">' + msg + '</p>';
+  });
+}
 function showTab(name) {
-  var tabs = { ads: ['tabAds', 'adsSection'], users: ['tabUsers', 'usersSection'], manual: ['tabManual', 'manualSection'] };
+  var tabs = { ads: ['tabAds', 'adsSection'], users: ['tabUsers', 'usersSection'], stats: ['tabStats', 'statsSection'], manual: ['tabManual', 'manualSection'] };
   Object.keys(tabs).forEach(function (k) {
     document.getElementById(tabs[k][0]).classList.toggle('on', k === name);
     document.getElementById(tabs[k][1]).classList.toggle('hidden', k !== name);
   });
   if (name === 'users') loadUsers();
+  if (name === 'stats') loadStats();
 }
 document.getElementById('tabAds').addEventListener('click', function () { showTab('ads'); });
 document.getElementById('tabUsers').addEventListener('click', function () { showTab('users'); });
+document.getElementById('tabStats').addEventListener('click', function () { showTab('stats'); });
 document.getElementById('tabManual').addEventListener('click', function () { showTab('manual'); });
 document.getElementById('addUserForm').addEventListener('submit', function (ev) {
   ev.preventDefault(); hideMsg();

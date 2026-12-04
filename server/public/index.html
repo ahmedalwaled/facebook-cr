@@ -83,6 +83,17 @@
         box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
       }
       .ad-teaser:active { filter: brightness(0.94); }
+      /* ---- Advertising-contact chip: sits next to the teaser, visible in
+         every state (with or without active ads); opens a WhatsApp chat
+         with the owner's published business number. ---- */
+      .ad-contact-chip {
+        flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+        height: 38px; padding: 0 12px; border-radius: 999px; white-space: nowrap;
+        font: inherit; font-size: 0.85rem; font-weight: 700; text-decoration: none;
+        color: var(--amber-ink); background: #fff; border: 1.5px solid var(--amber);
+        box-shadow: 0 2px 8px rgba(245, 158, 11, 0.18);
+      }
+      .ad-contact-chip:active { filter: brightness(0.96); }
       .ad-teaser-text {
         display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
         animation: adTeaserRise 4.6s ease-in-out infinite;
@@ -527,6 +538,7 @@
         <h1>محرك بحث فيس بوك</h1>
         <div class="header-actions">
           <button type="button" class="ad-teaser" id="adTeaser" aria-label="أعلن هنا — الانتقال إلى قسم الإعلانات"><span class="ad-teaser-text" id="adTeaserText"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg><span id="adTeaserLabel">أعلن هنا</span></span></button>
+          <a class="ad-contact-chip" id="adContactChip" href="https://wa.me/963943385931?text=%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A7%D9%84%D8%A5%D8%B9%D9%84%D8%A7%D9%86%20%D9%81%D9%8A%20%D9%85%D8%AD%D8%B1%D9%83%20%D8%A8%D8%AD%D8%AB%20%D9%81%D9%8A%D8%B3%20%D8%A8%D9%88%D9%83" target="_blank" rel="noopener" aria-label="للإعلان: تواصل واتساب">للإعلان: <span dir="ltr">+963943385931</span></a>
         </div>
       </header>
 
@@ -663,6 +675,33 @@
         return isNaN(ts) || LOAD_NOW - ts <= MAX_AGE_MS;
       });
       var REF = Date.parse(META.generated_at);
+
+      // Visit/interaction tracking (privacy-minimal): the server stores
+      // only a hash of IP + user-agent, never raw IPs, phone numbers or
+      // post text, and every call fails silently when the server has no
+      // tracking route (for example in the Space preview), so the page
+      // can never break because of tracking.
+      function trackEvent(type, postId) {
+        try {
+          fetch('/facebook-search/api/track/event', {
+            method: 'POST', keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: type, post_id: postId || null })
+          }).catch(function () {});
+        } catch (e) {}
+      }
+      // A search counts once per query: the same query re-submitted
+      // within a few seconds (typing pause, then the search button)
+      // is not counted twice.
+      var lastSearchTracked = { q: '', at: 0 };
+      function trackSearch() {
+        var q = state.q;
+        if (!q) return;
+        var now = Date.now();
+        if (lastSearchTracked.q === q && now - lastSearchTracked.at < 5000) return;
+        lastSearchTracked = { q: q, at: now };
+        trackEvent('search', null);
+      }
 
       function timeAgo(ts) {
         var diff = REF - ts;
@@ -822,7 +861,7 @@
 
       // Search button: the box already filters live on typing; the button
       // simply re-runs the current search.
-      document.getElementById('searchBtn').addEventListener('click', function () { render(); });
+      document.getElementById('searchBtn').addEventListener('click', function () { trackSearch(); render(); });
 
       // «مسح كل الفلاتر»: one reset for the search box and every filter.
       function resetChips(el) {
@@ -871,6 +910,7 @@
       function markOpened(c) {
         if (!c || opened[c.id]) return;
         opened[c.id] = true;
+        trackEvent('open', c.id);
         saveOpened();
         var tagsEl = grid.querySelector('.card[data-id="' + c.id + '"] .tags');
         if (tagsEl) tagsEl.innerHTML = tagsHtml(c);
@@ -889,7 +929,9 @@
         render();
       });
       function toggleFav(id) {
+        var added = !favs[id];
         if (favs[id]) delete favs[id]; else favs[id] = true;
+        if (added) trackEvent('favorite', id);
         saveFavs();
         syncFavToggle();
         document.querySelectorAll('[data-favbtn="' + id + '"]').forEach(function (b) {
@@ -908,8 +950,8 @@
         if (toastTimer) clearTimeout(toastTimer);
         toastTimer = setTimeout(function () { toast.hidden = true; }, 2200);
       }
-      function copyLink(url) {
-        function done() { showToast('تم نسخ الرابط'); }
+      function copyLink(url, postId) {
+        function done() { showToast('تم نسخ الرابط'); if (postId) trackEvent('share', postId); }
         function fallback() {
           var ta = document.createElement('textarea');
           ta.value = url;
@@ -927,9 +969,16 @@
         } else { fallback(); }
       }
 
+      // Count a search once the visitor pauses typing a non-empty query,
+      // not on every keystroke.
+      var searchTrackTimer = null;
       document.getElementById('q').addEventListener('input', function (e) {
         state.q = e.target.value.trim();
         render();
+        if (searchTrackTimer) clearTimeout(searchTrackTimer);
+        if (state.q) {
+          searchTrackTimer = setTimeout(trackSearch, 900);
+        }
       });
 
       var grid = document.getElementById('grid');
@@ -1355,7 +1404,7 @@
         var qWords = norm(state.q).split(' ').filter(function (w) { return w !== ''; });
         var list = CARDS.filter(function (c) {
           var ts = Date.parse(c.created);
-          if (!isNaN(ts) && Date.now() - ts > MAX_AGE_MS) return false;
+          if (!c.manual && !isNaN(ts) && Date.now() - ts > MAX_AGE_MS) return false;
           if (cutoff && ts < cutoff) return false;
           if (state.cat && c.category !== state.cat) return false;
           if (state.cond === '__none__' ? c.condition !== '' : (state.cond && c.condition !== state.cond)) return false;
@@ -1507,14 +1556,14 @@
         pvFavLabel.textContent = on ? 'محفوظة في المفضلة' : 'حفظ في المفضلة';
       }
       pvFav.addEventListener('click', function () { if (pvCard) toggleFav(pvCard.id); });
-      pvShare.addEventListener('click', function () { if (pvCard) copyLink(cardUrl(pvCard)); });
+      pvShare.addEventListener('click', function () { if (pvCard) copyLink(cardUrl(pvCard), pvCard.id); });
       pvOpen.addEventListener('click', function () { markOpened(pvCard); });
 
       grid.addEventListener('click', function (e) {
         var fb = e.target.closest('[data-favbtn]');
         if (fb) { toggleFav(fb.dataset.favbtn); return; }
         var sb = e.target.closest('[data-sharebtn]');
-        if (sb) { var sc = byId[sb.dataset.sharebtn]; if (sc) copyLink(cardUrl(sc)); return; }
+        if (sb) { var sc = byId[sb.dataset.sharebtn]; if (sc) copyLink(cardUrl(sc), sc.id); return; }
         if (e.target.closest('a')) {
           var linkCard = e.target.closest('.card');
           if (linkCard) markOpened(byId[linkCard.dataset.id]);
@@ -1575,6 +1624,20 @@
       render();
       refreshServerAds();
       }
+
+      // One visit per browser session: reloads in the same session count
+      // once. The beacon fails silently when the server has no tracking
+      // route (for example in the Space preview).
+      try {
+        if (!sessionStorage.getItem('aleppoSearchVisitSent')) {
+          sessionStorage.setItem('aleppoSearchVisitSent', '1');
+          fetch('/facebook-search/api/track/visit', {
+            method: 'POST', keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: window.location.pathname || '/' })
+          }).catch(function () {});
+        }
+      } catch (e) {}
 
       // Bootstrap: ask the server for the cards first. A successful
       // response carrying a non-empty cards list replaces the embedded

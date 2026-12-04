@@ -65,3 +65,26 @@ CREATE TABLE IF NOT EXISTS app_posts (
 
 CREATE INDEX IF NOT EXISTS idx_ads_active_area ON ads (active, area);
 CREATE INDEX IF NOT EXISTS idx_app_posts_posted_at ON app_posts (posted_at DESC);
+
+-- Privacy-minimal visit + interaction analytics for the control panel
+-- (see migration-visits.sql). No raw IPs, no phone numbers, no post
+-- text: visitors are identified only by a SHA-256 hash of IP +
+-- user-agent, computed by the server.
+CREATE TABLE IF NOT EXISTS page_visits (
+  id           BIGSERIAL PRIMARY KEY,
+  visitor_hash TEXT NOT NULL,
+  path         TEXT NOT NULL DEFAULT '/',
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS interaction_events (
+  id           BIGSERIAL PRIMARY KEY,
+  visitor_hash TEXT NOT NULL,
+  event_type   TEXT NOT NULL CHECK (event_type IN ('open', 'favorite', 'share', 'search')),
+  post_id      TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_page_visits_created_at ON page_visits (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_interaction_events_type_post ON interaction_events (event_type, post_id);
+CREATE INDEX IF NOT EXISTS idx_interaction_events_created_at ON interaction_events (created_at DESC);

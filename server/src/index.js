@@ -427,41 +427,11 @@ function cardToRow(c) {
   };
 }
 
-function removeUploadedFile(mediaUrl) {
-  const prefix = `${UPLOAD_URL_PREFIX}/uploads/`;
-  if (typeof mediaUrl !== 'string' || !mediaUrl.startsWith(prefix)) return;
-  const filename = path.basename(mediaUrl.slice(prefix.length));
-  if (!filename || filename === '.' || filename === '..') return;
-  fs.unlink(path.join(UPLOAD_DIR, filename), () => {});
-}
-
-// Auto-delete all posts (both manual and auto-fetched) older than 72 hours,
-// along with any locally uploaded media files attached to them.
-async function pruneExpiredPosts(db = pool) {
-  let rows;
-  try {
-    ({ rows } = await db.query(
-      `DELETE FROM app_posts WHERE posted_at < now() - interval '72 hours' RETURNING image_url, video_url`,
-    ));
-  } catch (err) {
-    if (err.code !== '42703') throw err;
-    ({ rows } = await db.query(
-      `DELETE FROM app_posts WHERE posted_at < now() - interval '72 hours' RETURNING image_url`,
-    ));
-  }
-  for (const row of rows) {
-    removeUploadedFile(row.image_url);
-    removeUploadedFile(row.video_url);
-  }
-  return rows.length;
-}
-
 app.get('/api/posts', async (_req, res) => {
   try {
     const baseCols = `post_id, group_id, group_name, summary, text, category,
               condition, price_text, image_url, post_url, photo_only, city,
               posted_at`;
-    const activeWhere = "WHERE posted_at IS NULL OR posted_at >= now() - interval '72 hours'";
     const orderBy = 'ORDER BY posted_at DESC NULLS LAST, post_id DESC';
     let rows;
     try {
@@ -469,17 +439,17 @@ app.get('/api/posts', async (_req, res) => {
       // after its migration runs. Fall back stepwise so a redeploy can
       // never break this read.
       ({ rows } = await pool.query(
-        `SELECT ${baseCols}, video_url, links FROM app_posts ${activeWhere} ${orderBy}`,
+        `SELECT ${baseCols}, video_url, links FROM app_posts ${orderBy}`,
       ));
     } catch (err) {
       if (err.code !== '42703') throw err;
       try {
         ({ rows } = await pool.query(
-          `SELECT ${baseCols}, links FROM app_posts ${activeWhere} ${orderBy}`,
+          `SELECT ${baseCols}, links FROM app_posts ${orderBy}`,
         ));
       } catch (err2) {
         if (err2.code !== '42703') throw err2;
-        ({ rows } = await pool.query(`SELECT ${baseCols} FROM app_posts ${activeWhere} ${orderBy}`));
+        ({ rows } = await pool.query(`SELECT ${baseCols} FROM app_posts ${orderBy}`));
         rows.forEach((r) => { r.links = null; });
       }
       rows.forEach((r) => { r.video_url = null; });
@@ -607,8 +577,9 @@ app.post('/api/posts/sync', async (req, res) => {
         vals,
       );
     }
-    // Auto-delete all posts (manual and auto-fetched) older than 72 hours.
-    await pruneExpiredPosts(client);
+    // Pruning parity with the collector file: keep 7 days, except manual
+    // posts, which never expire with the collector's pruning.
+    await client.query(`DELETE FROM app_posts WHERE posted_at < now() - interval '7 days' AND group_id IS DISTINCT FROM $1`, [MANUAL_GROUP_ID]);
     await client.query('COMMIT');
   }
   try {
@@ -626,6 +597,133 @@ app.post('/api/posts/sync', async (req, res) => {
     return sendDbOrServerError(res, err);
   } finally {
     client.release();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Visit + interaction analytics (privacy-minimal). Tables are created by
+// migration-visits.sql: page_visits (one row per session page load) and
+// interaction_events (open/favorite/share/search). No raw IPs, no phone
+// numbers, no post text: a visitor is identified only by a SHA-256 hash
+// of IP + user-agent, used for unique-visitor counts. Reads tolerate a
+// database where the migration has not run yet: a missing table (42P01)
+// returns zeros/empty lists instead of a 500, the same tolerance pattern
+// as the optional video_url/links columns above.
+// ---------------------------------------------------------------------------
+const TRACK_EVENT_TYPES = new Set(['open', 'favorite', 'share', 'search']);
+
+function visitorHash(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = forwarded || req.ip || (req.socket && req.socket.remoteAddress) || '';
+  const ua = String(req.headers['user-agent'] || '');
+  return crypto.createHash('sha256').update(`${ip}\n${ua}`).digest('hex');
+}
+
+function statsEmpty() {
+  return {
+    visits: { today: 0, last7: 0, last30: 0, all: 0 },
+    unique: { today: 0, last7: 0, last30: 0, all: 0 },
+    daily: [],
+    events: { open: 0, favorite: 0, share: 0, search: 0 },
+    topPosts: [],
+  };
+}
+
+app.post('/api/track/visit', async (req, res) => {
+  const path = typeof (req.body && req.body.path) === 'string'
+    ? String(req.body.path).slice(0, 255)
+    : '/';
+  try {
+    await pool.query(
+      'INSERT INTO page_visits (visitor_hash, path) VALUES ($1, $2)',
+      [visitorHash(req), path],
+    );
+    return res.status(204).send();
+  } catch (err) {
+    // Migration not run yet: stay silent so the public page never breaks.
+    if (err.code === '42P01') return res.status(204).send();
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.post('/api/track/event', async (req, res) => {
+  const body = req.body || {};
+  if (!TRACK_EVENT_TYPES.has(body.type)) return res.status(204).send();
+  const postId = (typeof body.post_id === 'string' || typeof body.post_id === 'number')
+    ? String(body.post_id).slice(0, 64)
+    : null;
+  try {
+    await pool.query(
+      'INSERT INTO interaction_events (visitor_hash, event_type, post_id) VALUES ($1, $2, $3)',
+      [visitorHash(req), body.type, postId],
+    );
+    return res.status(204).send();
+  } catch (err) {
+    if (err.code === '42P01') return res.status(204).send();
+    return sendDbOrServerError(res, err);
+  }
+});
+
+app.get('/api/admin/stats', requireAuth, requireManager, async (_req, res) => {
+  // "Today" is the calendar day in Asia/Riyadh, the panel's timezone.
+  const todayStart = `(now() AT TIME ZONE 'Asia/Riyadh')::date AT TIME ZONE 'Asia/Riyadh'`;
+  try {
+    const [visitRows, dailyRows, eventRows, topRows] = await Promise.all([
+      pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE created_at >= ${todayStart})::int AS today,
+           COUNT(*) FILTER (WHERE created_at >= now() - interval '7 days')::int AS last7,
+           COUNT(*) FILTER (WHERE created_at >= now() - interval '30 days')::int AS last30,
+           COUNT(*)::int AS all,
+           COUNT(DISTINCT visitor_hash) FILTER (WHERE created_at >= ${todayStart})::int AS unique_today,
+           COUNT(DISTINCT visitor_hash) FILTER (WHERE created_at >= now() - interval '7 days')::int AS unique_last7,
+           COUNT(DISTINCT visitor_hash) FILTER (WHERE created_at >= now() - interval '30 days')::int AS unique_last30,
+           COUNT(DISTINCT visitor_hash)::int AS unique_all
+         FROM page_visits`,
+      ),
+      pool.query(
+        `SELECT to_char(created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS day,
+                COUNT(*)::int AS visits,
+                COUNT(DISTINCT visitor_hash)::int AS uniques
+         FROM page_visits
+         WHERE created_at >= ${todayStart} - interval '29 days'
+         GROUP BY 1 ORDER BY 1`,
+      ),
+      pool.query(
+        'SELECT event_type, COUNT(*)::int AS n FROM interaction_events GROUP BY 1',
+      ),
+      pool.query(
+        `SELECT e.post_id, COUNT(*)::int AS opens, MAX(p.summary) AS title
+         FROM interaction_events e
+         LEFT JOIN app_posts p ON p.post_id = e.post_id
+         WHERE e.event_type = 'open' AND e.post_id IS NOT NULL
+         GROUP BY e.post_id ORDER BY opens DESC, e.post_id LIMIT 10`,
+      ),
+    ]);
+    const v = visitRows.rows[0] || {};
+    const events = { open: 0, favorite: 0, share: 0, search: 0 };
+    eventRows.rows.forEach((r) => {
+      if (Object.prototype.hasOwnProperty.call(events, r.event_type)) events[r.event_type] = r.n;
+    });
+    return res.json({
+      visits: { today: v.today || 0, last7: v.last7 || 0, last30: v.last30 || 0, all: v.all || 0 },
+      unique: {
+        today: v.unique_today || 0,
+        last7: v.unique_last7 || 0,
+        last30: v.unique_last30 || 0,
+        all: v.unique_all || 0,
+      },
+      daily: dailyRows.rows,
+      events,
+      topPosts: topRows.rows.map((r) => ({
+        post_id: r.post_id,
+        title: r.title || null,
+        opens: r.opens,
+      })),
+    });
+  } catch (err) {
+    if (err.code === '42P01') return res.json(statsEmpty());
+    return sendDbOrServerError(res, err);
   }
 });
 
@@ -698,8 +796,4 @@ const port = Number(process.env.PORT || 3000);
 app.listen(port, () => {
   // eslint-disable-next-line no-console
   console.log(`aleppo-search-api listening on :${port} (Stage 2 skeleton)`);
-  pruneExpiredPosts().catch(() => {});
-  setInterval(() => {
-    pruneExpiredPosts().catch(() => {});
-  }, 15 * 60 * 1000).unref();
 });
